@@ -5,7 +5,7 @@
 - 日期：2026-12-17
 - 关联 ADR：`docs/adr/0002-auto-executor-scheduling.md`
 - 定级：**S2**（战斗暂停判定口径变化 + 跨 `AutoExecutor`/`AutoWork`/`AutoCarry`/`AutoEquip` 行为变化）
-- 状态：**待确认**（ADR Proposed）
+- 状态：**已确认**（ADR 0002 Accepted）
 
 ## 需求原句（逐字）
 
@@ -47,4 +47,4 @@
 ## 卡点
 
 - [x] 每条需求句都有 C 编号约束（无遗漏、无「待定」）
-- [ ] 需求方确认（S2：ADR 待评审）
+- [x] 需求方确认（S2：ADR 已评审通过，Accepted）

@@ -57,6 +57,8 @@ namespace AutoEverything.Tests
                 failures += ScarMarkTests.RunAll();
                 failures += RuntimeStateCoreTests.RunAll();
                 failures += SettingsFlushRulesTests.RunAll();
+                failures += CombatSignalRulesTests.RunAll();
+                failures += SchedulerRulesTests.RunAll();
 
                 if (failures == 0)
                 {

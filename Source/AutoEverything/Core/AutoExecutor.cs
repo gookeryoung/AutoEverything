@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using RimWorld;
 using Verse;
+using Verse.AI;
 using AutoEverything.AutoWork;
 using AutoEverything.AutoMarkPawn;
 using AutoEverything.AutoCarry;
 using AutoEverything.AutoDrugPolicy;
 using AutoEverything.AutoEquip;
+using AutoEverything.RoleEvaluation;
 
 namespace AutoEverything.Core
 {
@@ -110,6 +112,13 @@ namespace AutoEverything.Core
         // 计数覆盖全部人类like 单位（不区分扫描范围），范围过滤由 PawnMarker.IsMarkableTarget 负责
         private static int lastAllHumanlikeCount = -1;
 
+        // 玩家侧战斗信号阻塞的地图集合（ADR 0002）：由合并扫描写入，手动触发前强制刷新。
+        // 仅当 AESettings.skipAutoInCombat 开启时计算与生效；换档/读档时随 ResetRuntimeState 清空。
+        private static readonly HashSet<Map> blockedMaps = new HashSet<Map>();
+
+        // 最近一次合并扫描的"地图上是否存在敌对单位"结果（仅自动装备+战斗档案开启时更新）
+        private static bool anyHostileSpawned;
+
         // Mark 扫描复用缓冲区（避免 Tick 路径 new List<>() 触发 GC）
         private static readonly List<Pawn> allMarkedBuffer = new List<Pawn>();
         private static readonly List<Pawn> newlyMarkedBuffer = new List<Pawn>();
@@ -136,6 +145,8 @@ namespace AutoEverything.Core
             lastCheckTick = -9999;
             lastColonistCount = -1;
             lastAllHumanlikeCount = -1;
+            blockedMaps.Clear();
+            anyHostileSpawned = false;
             allMarkedBuffer.Clear();
             newlyMarkedBuffer.Clear();
         }
@@ -167,12 +178,32 @@ namespace AutoEverything.Core
                 drugPolicy.lastTick = tick;
                 lastTierTick = tick;
                 lastColonistCount = PawnsFinder.AllMaps_FreeColonists.Count;
-                lastAllHumanlikeCount = CountAllHumanlikeSpawned();
+                lastAllHumanlikeCount = SweepWorldSignals(false, false);
                 return;
             }
 
-            // 殖民者数量变化检测（驱动工作重配与评级）
+            // 殖民者数量变化检测前置：仅取殖民者列表计数（不遍历全图），用于判定是否需要战斗信号
             int currentCount = PawnsFinder.AllMaps_FreeColonists.Count;
+            bool colonistIncreased = currentCount > lastColonistCount;
+
+            // 信号需求惰性计算：无待判定阶段时不计算玩家侧战斗信号与敌对存在标志
+            bool needHostileSignal = AESettings.autoEquipEnabled && AESettings.equipCombatProfileEnabled;
+            bool needCombatSignal = needHostileSignal
+                || (work.pending && tick - work.lastTick >= ReallocCooldown)
+                || tick - work.lastTick >= WorkExecuteInterval
+                || tick - carry.lastTick >= CarryExecuteInterval
+                || (AESettings.autoEquipEnabled
+                    && (equip.pending || EquipAllocator.IsDirty
+                        || tick - equip.lastTick >= EquipExecuteInterval
+                        || tick - equip.lastTick >= CombatArmingInterval))
+                || (colonistIncreased
+                    && (tick - work.lastTick >= ReallocCooldown || AESettings.autoEquipEnabled));
+
+            // 合并扫描（ADR 0002）：本检查周期仅遍历一次 AllPawnsSpawned，
+            // 同时产出人类like 计数、玩家侧战斗信号（按地图）与敌对存在标志
+            int currentHumanlikeCount = SweepWorldSignals(needCombatSignal, needHostileSignal);
+
+            // 殖民者数量变化检测（驱动工作重配与评级）
             if (currentCount != lastColonistCount)
             {
                 bool isIncrease = currentCount > lastColonistCount;
@@ -192,7 +223,6 @@ namespace AutoEverything.Core
 
             // 全人类单位数量变化检测（驱动高价值标记扫描）
             // 范围比殖民者广：包含奴隶/囚犯/敌对/中立/野生，任一新增都可能引入新高价值目标
-            int currentHumanlikeCount = CountAllHumanlikeSpawned();
             if (currentHumanlikeCount != lastAllHumanlikeCount)
             {
                 bool isHumanlikeIncrease = currentHumanlikeCount > lastAllHumanlikeCount;
@@ -205,53 +235,65 @@ namespace AutoEverything.Core
                 }
             }
 
-            // 战斗检测惰性单次计算：下方三个触发分支共享结果——
-            // AnyCombatActive 是全图全 Pawn 遍历，原实现一个检查周期内最多调 2 次（缓解卡滞）
-            // 仅在确有分支需要战斗过滤时才执行遍历，否则跳过
-            bool needCombatCheck = (work.pending && tick - work.lastTick >= ReallocCooldown)
-                || tick - work.lastTick >= WorkExecuteInterval
-                || tick - carry.lastTick >= CarryExecuteInterval
-                || (AESettings.autoEquipEnabled
-                    && (equip.pending || EquipAllocator.IsDirty || tick - equip.lastTick >= EquipExecuteInterval));
-            bool combatActive = needCombatCheck && AESettings.skipAutoInCombat && AnyCombatActive();
-
-            // 战斗档案（默认关闭）：每 60 tick 汇报一次"地图上是否有敌对单位"，
-            // 由分配器决定是否在征召前完成战斗护甲换装。
-            if (AESettings.autoEquipEnabled && AESettings.equipCombatProfileEnabled)
-                EquipAllocator.NotifyRaidState(AnyHostileSpawned(), tick);
+            // 战斗档案（默认关闭）：每 60 tick 汇报一次"地图上是否有敌对单位"（信号来自同一次合并扫描）
+            if (needHostileSignal)
+                EquipAllocator.NotifyRaidState(anyHostileSpawned, tick);
             else
                 EquipAllocator.NotifyRaidState(false, tick);
 
-            // 待重配触发：工作重配需战斗过滤（SetPriority 取消 Job）
-            if (work.pending && tick - work.lastTick >= ReallocCooldown && !combatActive)
+            bool combatArming = EquipAllocator.CombatArmingActive;
+
+            // 重阶段到期与逾期量（ADR 0002 D5）：到期阶段逾期量至少为 1，未到期为 -1
+            int workElapsed = tick - work.lastTick;
+            int workOverdue = -1;
+            if (work.pending && workElapsed >= ReallocCooldown)
+                workOverdue = Math.Max(1, workElapsed - ReallocCooldown);
+            if (workElapsed >= WorkExecuteInterval)
+                workOverdue = Math.Max(workOverdue, Math.Max(1, workElapsed - WorkExecuteInterval));
+
+            int equipOverdue = -1;
+            if (AESettings.autoEquipEnabled)
+            {
+                int equipElapsed = tick - equip.lastTick;
+                if (equip.pending || EquipAllocator.IsDirty)
+                    equipOverdue = Math.Max(1, equipElapsed);
+                int equipInterval = combatArming ? CombatArmingInterval : EquipExecuteInterval;
+                if (equipElapsed >= equipInterval)
+                    equipOverdue = Math.Max(equipOverdue, Math.Max(1, equipElapsed - equipInterval));
+            }
+
+            int carryElapsed = tick - carry.lastTick;
+            int carryOverdue = carryElapsed >= CarryExecuteInterval
+                ? Math.Max(1, carryElapsed - CarryExecuteInterval)
+                : -1;
+
+            // 战斗阻塞：存在玩家侧战斗信号时暂停重阶段；未执行的阶段保持到期状态，解除后立即补跑
+            if (AESettings.skipAutoInCombat && blockedMaps.Count > 0)
+            {
+                workOverdue = -1;
+                carryOverdue = -1;
+                if (!combatArming) equipOverdue = -1;
+            }
+
+            // 每检查周期最多执行一个重阶段：逾期最大者优先，并列按 work → equip → carry
+            int heavyPhase = SchedulerRules.SelectHeavyPhase(workOverdue, equipOverdue, carryOverdue);
+            if (heavyPhase == 0)
             {
                 work.pending = false;
                 ExecuteWork(tick, showMessage: false);
             }
-            // 周期触发：勾选状态下每 1 分钟重新分配工作，避免长期无人员变动时分配过时
-            // 需战斗过滤：与事件触发一致，避免战斗中打断医疗 Job
-            // 复用 work.lastTick：周期触发后同样刷新冷却计时，事件触发也基于此计算
-            else if (tick - work.lastTick >= WorkExecuteInterval && !combatActive)
+            else if (heavyPhase == 1)
             {
-                ExecuteWork(tick, showMessage: false);
+                ExecuteEquip(tick, showMessage: false);
+            }
+            else if (heavyPhase == 2)
+            {
+                ExecuteCarry(tick, showMessage: false);
             }
 
             // 周期触发：仅评级（Mark 无周期——Postfix 每帧自检）
             if (tick - lastTierTick >= ExecuteInterval)
                 ExecuteTier(tick, showMessage: false);
-
-            // 周期触发：自动携带（战斗过滤——避免殖民者战斗中离开战位去拿物品）
-            if (tick - carry.lastTick >= CarryExecuteInterval && !combatActive)
-                ExecuteCarry(tick, showMessage: false);
-
-            // 自动装备：周期、事件脏标或新殖民者加入触发。
-            // 袭击换装窗口（默认关闭）例外放行：此时只换服装，且只处理身后没有敌人的 Pawn。
-            bool combatArming = EquipAllocator.CombatArmingActive;
-            int equipInterval = combatArming ? CombatArmingInterval : EquipExecuteInterval;
-            if (AESettings.autoEquipEnabled
-                && (equip.pending || EquipAllocator.IsDirty || tick - equip.lastTick >= equipInterval)
-                && (!combatActive || combatArming))
-                ExecuteEquip(tick, showMessage: false);
 
             // 用药方案触发：事件待触发 或 周期触发
             // 不需战斗过滤——分配 DrugPolicy 不会取消 Job，可在战斗中安全执行
@@ -294,7 +336,8 @@ namespace AutoEverything.Core
         /// </summary>
         public static void TriggerCarryNow()
         {
-            if (AnyCombatActive() && AESettings.skipAutoInCombat)
+            RefreshCombatSignals();
+            if (AESettings.skipAutoInCombat && blockedMaps.Count > 0)
             {
                 Messages.Message("AE_AutoCarry_SkippedInCombat".Translate(), MessageTypeDefOf.RejectInput);
                 return;
@@ -308,7 +351,8 @@ namespace AutoEverything.Core
         /// </summary>
         public static void TriggerEquipNow()
         {
-            if (AnyCombatActive() && AESettings.skipAutoInCombat)
+            RefreshCombatSignals();
+            if (AESettings.skipAutoInCombat && blockedMaps.Count > 0)
             {
                 Messages.Message("AE_AutoEquip_SkippedInCombat".Translate(), MessageTypeDefOf.RejectInput);
                 return;
@@ -478,76 +522,78 @@ namespace AutoEverything.Core
         }
 
         /// <summary>
-        /// 战斗检测：检查所有地图是否有正在进行的战斗。
-        /// 判定标准（与 GearContext.GetContext 的战斗情境一致）：
-        /// 1. 殖民者被征召（Drafted）—— 玩家主动进入战斗状态
-        /// 2. 任何 Pawn 正在执行战斗 Job（alwaysShowWeapon=true，如 AttackStatic/AttackMelee/Wait_Combat）
-        ///
-        /// 不再使用"地图上有敌对 Pawn"作为判据，因为：
-        /// - 敌对派系访客/商队会在地图长期停留导致永远判定为战斗状态
-        /// - 某些 MOD 生成的永久敌对 NPC 会导致自动模块永远无法执行
-        /// - 战斗 Job 是"实际正在战斗"的明确信号，比"存在敌对单位"更精确
+        /// 该地图当前是否因玩家侧战斗信号被阻塞（ADR 0002；仅 skipAutoInCombat 开启时生效）。
         /// </summary>
-        private static bool AnyCombatActive()
+        public static bool IsMapCombatBlocked(Map map)
         {
-            foreach (Map map in Find.Maps)
-            {
-                if (map.mapPawns == null) continue;
-                IReadOnlyList<Pawn> allPawns = map.mapPawns.AllPawnsSpawned;
-                for (int i = 0; i < allPawns.Count; i++)
-                {
-                    Pawn p = allPawns[i];
-                    if (p.Downed || p.Dead) continue;
-                    // 殖民者被征召 = 玩家主动进入战斗状态
-                    if (p.Faction == Faction.OfPlayer && p.Drafted) return true;
-                    // 任何 Pawn 正在执行战斗 Job（alwaysShowWeapon=true）
-                    if (p.CurJob != null && p.CurJob.def.alwaysShowWeapon) return true;
-                }
-            }
-            return false;
+            return map != null && AESettings.skipAutoInCombat && blockedMaps.Contains(map);
         }
 
         /// <summary>
-        /// 地图上是否存在敌对单位（战斗档案的进入判据）。
-        /// 与 <see cref="AnyCombatActive"/> 不同：这里只看真正的敌对单位，不含"玩家主动征召"。
+        /// 手动触发前强制刷新玩家侧战斗信号（ADR 0002）：同步一次全图扫描，只更新 blockedMaps，
+        /// 不修改敌对存在标志与人类like 计数缓存。
         /// </summary>
-        private static bool AnyHostileSpawned()
+        private static void RefreshCombatSignals()
         {
-            foreach (Map map in Find.Maps)
-            {
-                if (map == null || map.mapPawns == null) continue;
-                IReadOnlyList<Pawn> all = map.mapPawns.AllPawnsSpawned;
-                for (int i = 0; i < all.Count; i++)
-                {
-                    Pawn p = all[i];
-                    if (p == null || p.Dead || p.Downed) continue;
-                    if (p.HostileTo(Faction.OfPlayer)) return true;
-                }
-            }
-            return false;
+            SweepWorldSignals(true, false);
         }
 
         /// <summary>
-        /// 统计所有地图上已生成的可管理人类单位数量（含殖民者/奴隶/囚犯/敌对/中立/野生）。
-        /// 用于高价值标记的人员变动检测——任一新增都可能引入新高价值目标。
-        /// 过滤条件与 <see cref="PawnMarker.IsMarkableTarget"/> 一致：Spawned &amp;&amp; !Dead &amp;&amp; CanManageGear。
+        /// 合并扫描（ADR 0002 D4）：单次遍历全部地图的已生成 Pawn，同时产出
+        /// - 可管理人类like 数量（高价值标记人员变动检测）；
+        /// - 玩家侧战斗信号 → blockedMaps（仅 skipAutoInCombat 开启且 needCombatSignal 时重算）；
+        /// - 地图上是否存在敌对单位 → anyHostileSpawned（仅 needHostileSignal 时更新）。
+        /// 玩家侧战斗信号判定与 ContextDetector 一致：只统计玩家阵营人类like，
+        /// 已征召或执行非狩猎 alwaysShowWeapon Job 才阻塞所在地图。
         /// </summary>
-        private static int CountAllHumanlikeSpawned()
+        private static int SweepWorldSignals(bool needCombatSignal, bool needHostileSignal)
         {
-            int count = 0;
-            foreach (Map map in Find.Maps)
+            bool scanCombat = needCombatSignal && AESettings.skipAutoInCombat;
+            if (scanCombat || !AESettings.skipAutoInCombat)
+                blockedMaps.Clear();
+
+            int humanlikeCount = 0;
+            bool hostileFound = false;
+            Faction playerFaction = Faction.OfPlayer;
+            List<Map> maps = Find.Maps;
+            if (maps != null)
             {
-                if (map == null || map.mapPawns == null) continue;
-                IReadOnlyList<Pawn> all = map.mapPawns.AllPawnsSpawned;
-                for (int i = 0; i < all.Count; i++)
+                for (int m = 0; m < maps.Count; m++)
                 {
-                    Pawn p = all[i];
-                    if (p.Dead) continue;
-                    if (!PawnSuitabilityChecker.CanManageGear(p)) continue;
-                    count++;
+                    Map map = maps[m];
+                    if (map == null || map.mapPawns == null) continue;
+
+                    IReadOnlyList<Pawn> allPawns = map.mapPawns.AllPawnsSpawned;
+                    bool mapBlocked = false;
+                    for (int i = 0; i < allPawns.Count; i++)
+                    {
+                        Pawn p = allPawns[i];
+                        if (p == null) continue;
+
+                        if (!p.Dead && PawnSuitabilityChecker.CanManageGear(p))
+                            humanlikeCount++;
+
+                        if (scanCombat && !mapBlocked && !p.Dead && !p.Downed
+                            && p.Faction == playerFaction && p.RaceProps.Humanlike)
+                        {
+                            Job job = p.CurJob;
+                            bool alwaysShowWeapon = job != null && job.def != null && job.def.alwaysShowWeapon;
+                            bool isHunting = ContextDetector.IsHunting(p);
+                            if (CombatSignalRules.IsCombatJob(alwaysShowWeapon, isHunting, p.Drafted))
+                                mapBlocked = true;
+                        }
+
+                        if (needHostileSignal && !hostileFound && !p.Dead && !p.Downed
+                            && p.HostileTo(playerFaction))
+                            hostileFound = true;
+                    }
+
+                    if (mapBlocked) blockedMaps.Add(map);
                 }
             }
-            return count;
+
+            if (needHostileSignal) anyHostileSpawned = hostileFound;
+            return humanlikeCount;
         }
     }
 }
