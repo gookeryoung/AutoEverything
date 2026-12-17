@@ -51,7 +51,7 @@ Related: `Source/AutoEverything/Core/AutoExecutor.cs`、`AutoWork/WorkAllocator.
 **纯逻辑 1**：`Source/AutoEverything/Core/CombatSignalRules.cs`
 
 ```csharp
-internal static class CombatSignalRules
+public static class CombatSignalRules
 {
     // drafted=已征召；alwaysShowWeapon=当前 Job 的 alwaysShowWeapon；isHuntingJob=Hunt/PredatorHunt
     public static bool IsCombatJob(bool alwaysShowWeapon, bool isHuntingJob, bool drafted)
@@ -62,7 +62,7 @@ internal static class CombatSignalRules
 **纯逻辑 2**：`Source/AutoEverything/Core/SchedulerRules.cs`
 
 ```csharp
-internal static class SchedulerRules
+public static class SchedulerRules
 {
     public static bool IsDue(int tick, int lastTick, int interval)
         => interval > 0 && tick - lastTick >= interval;
@@ -170,13 +170,13 @@ internal static class SchedulerRules
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
 | P0 | 完成 | `Core/CombatSignalRules.cs`、`Core/SchedulerRules.cs`、`Core/AutoExecutor.cs`（合并扫描 `SweepWorldSignals`、删除 3 个独立遍历方法、`SelectHeavyPhase` 单重阶段调度、到期/逾期计算） | `Test/AutoEverything.Tests/CombatSignalRulesTests.cs`（8/8）、`SchedulerRulesTests.cs`（32/32） | `44e6c00` |
-| P1 | 完成 | `Core/CombatGate.cs`（独立阻塞集合，`AutoExecutor.ResetRuntimeState` 清空）、`AutoExecutor.TryTick` 仅全地图阻塞时暂停重阶段、`TriggerWorkNow/CarryNow/EquipNow` 统一刷新信号 + 全阻塞守卫、三分配器按地图跳过（`WorkAllocator.TryAddCandidate`、`CarryAllocator.ReallocateAll`、`EquipAllocator.CollectCandidates/ShouldSkipPawn`） | 同上 | 本次提交 |
-| P2 | 未开始 | `Languages/`、`README.md`、`CHANGELOG.md` | `make test-check` | — |
+| P1 | 完成 | `Core/CombatGate.cs`（独立阻塞集合，`AutoExecutor.ResetRuntimeState` 清空）、`AutoExecutor.TryTick` 仅全地图阻塞时暂停重阶段、`TriggerWorkNow/CarryNow/EquipNow` 统一刷新信号 + 全阻塞守卫、三分配器按地图跳过（`WorkAllocator.TryAddCandidate`、`CarryAllocator.ReallocateAll`、`EquipAllocator.CollectCandidates/ShouldSkipPawn`） | 同上 | `399f1ef` |
+| P2 | 完成 | 首次初始化 `StaggerOffsetTicks` 错位（clamp ≥0）；`Languages/{ChineseSimplified,English}/Keyed/AE_Keyed.xml` 更新 `AE_TT_SkipInCombat`、新增 `AE_AutoWork_SkippedInCombat`；`README.md`「情境检测规则」「自动执行」「评估周期」「目录结构」「自动携带/自动装备战斗过滤」；`CHANGELOG.md` `[Unreleased]` 修复 | `make test-check` 全绿 + 双语 XML 解析校验 | 本次提交 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0、P1 完成，P2 待实施
-- 已完成：ADR 评审通过改 `Accepted`；P0 纯逻辑 + 单测 + 合并扫描 + 单重阶段调度；P1 `CombatGate` 按地图阻塞 + 三分配器接入 + 手动触发统一守卫（含 `TriggerWorkNow` 守卫）；`make test-check` 全绿
-- 下一步：P2 首次初始化错位起点（`StaggerOffsetTicks`，注意 `lastTick` 需 clamp ≥0 以保持首初始化守卫 `work.lastTick < 0` 语义）；中英文翻译（更新 `AE_TT_SkipInCombat`、新增 `AE_AutoWork_SkippedInCombat`）；README「自动执行」「评估周期」「情境检测规则」「目录结构」与 CHANGELOG `[Unreleased]` 同步
-- 已知坑：`CombatGate` 必须独立于 `AutoExecutor` 以避免 Core→AutoWork/AutoCarry/AutoEquip 循环依赖（已落地）；`blockedMaps` 已纳入 ADR 0001 换档重置；`AE_AutoWork_SkippedInCombat` 在 P2 补齐前为缺失键
+- 当前阶段：已实现（待游戏内验证）
+- 已完成：P0–P2 代码、单测、翻译、README/CHANGELOG 与 ADR 0001 Reset 职责表同步；`make check` 0 警告 0 错误，`make test` 全部通过
+- 下一步：游戏内验证（①单殖民者狩猎时自动携带/装备/工作重配不被暂停；②双地图 A 袭击时 B 照常、A 恢复后补跑；③全阻塞时「立即配置工作/携带/装备」弹跳过提示，部分阻塞只处理未阻塞地图；④观察同 tick 不再并发多个重阶段）；下一项进入第 4 项 UI 架构整理（spec 已写，待评审/实现）
+- 已知坑：`CombatGate` 独立于 `AutoExecutor` 避免循环依赖（已落地）；首初始化错位后 `lastTick` clamp 到 0 保持 `work.lastTick < 0` 哨兵语义；`SelectHeavyPhase` 只接受正数逾期量，生产侧到期时至少传 1；分配器跳过阻塞地图发生在 Map/Pawn 依赖处，无游戏运行时单测不可覆盖，由游戏内验证
 - 最近一次全绿：2026-12-17 `make test-check`（`[CombatSignalRules] 8/8`、`[SchedulerRules] 32/32`、`All tests passed.`）

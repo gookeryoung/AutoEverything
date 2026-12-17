@@ -108,6 +108,7 @@
   <!-- AutoWork 自动工作分配 -->
   <AE_AutoWorkConfig>工作自动配置</AE_AutoWorkConfig>
   <AE_GlobalWorkReallocateResult>已为 {0} 个殖民者重新分配工作优先级</AE_GlobalWorkReallocateResult>
+  <AE_AutoWork_SkippedInCombat>当前所有地图处于战斗状态，已跳过立即配置工作</AE_AutoWork_SkippedInCombat>
   <AE_TT_GlobalWorkReallocate>按工作分类与多遍协调重新分配所有殖民者（含奴隶）的工作优先级。
 紧急工作（灭火/就医/休养）=1；关键专业（医生/监管/保育/烹饪/修剪植物）有兴趣top2=1且保底≥2人；普通专业（建造/采矿/种植/锻造/缝制/制作/艺术）有兴趣top2=2且保底≥2人；次级专业（驯兽/钓鱼/狩猎）有兴趣top2=2且保底≥2人（狩猎需远程武器+后排优先）；研究保底1人；辅助工作（搬运/清洁）按评级分档 S+=4 / A/B/C=3 / D/X=1（研究人员搬运降为4避免打断研究）。按兴趣→技能→工作计数三因子排序，技能≥12保底priority=2，≥8保底priority=3。</AE_TT_GlobalWorkReallocate>
 
@@ -325,7 +326,7 @@
   <AE_TT_SkillFloor>相关技能等级达到阈值时，优先级不会低于对应保底值（高级→3，中级→2）</AE_TT_SkillFloor>
   <AE_TT_ResearchDowngrade>有研究任务时，搬运/清洁降为优先级 4，避免打断研究</AE_TT_ResearchDowngrade>
   <AE_TT_WorkInterval>自动工作重配的周期；越短反应越快，CPU 开销越高</AE_TT_WorkInterval>
-  <AE_TT_SkipInCombat>战斗中（有人被征召或正在战斗）暂停工作重配与自动携带，避免打断医疗或离开战位</AE_TT_SkipInCombat>
+  <AE_TT_SkipInCombat>战斗中仅暂停发生战斗的地图（有玩家阵营人员被征召或执行非狩猎战斗 Job），其他地图照常自动工作重配、携带与装备；狩猎不计入战斗</AE_TT_SkipInCombat>
   <AE_TT_MarkNotify>扫描到新高价值单位时弹消息通知</AE_TT_MarkNotify>
   <AE_TT_MarkIncludeNonPlayer>勾选后只扫描并标记非玩家阵营（敌对/中立/盟友/野生人类）；关闭后只扫描并标记玩家阵营（殖民者/奴隶/囚犯）</AE_TT_MarkIncludeNonPlayer>
   <AE_TT_MarkTier>达到该档位的单位被视为高价值；同时决定血清携带的最低评级</AE_TT_MarkTier>

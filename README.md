@@ -29,7 +29,7 @@
 |--------|----------------|
 | **人员评级** | 评级开关、评级范围（殖民者含食尸鬼 / 访问者 / 奴隶与囚犯，默认全开）、SSS/SS/S 判定规则表（逐条开关 + 工作狂系列双火数格内滑条）、A 档（最少双火 2 / 兴趣合计 3）、B 档（最少双火 1 / 兴趣合计 3）、特殊天赋/技能直接 S、沉鱼落雁+社交双火直接 S、配偶评级豁免及最低档位、立即评级/清除评级 |
 | **分组标记** | **殖民者栏五类角色分组白名单条件**（页内第一块）+ **头像标识规则**（第二块：坚韧/远程/工人/贸易 4 种头像图标的显示开关与白名单条件勾选）+ **高价值自动标记**（第三块：标记开关、高价值档位阈值（默认 S）、扫描范围（仅非玩家阵营 / 仅玩家阵营，二选一）、发现时弹消息、立即扫描标记） |
-| **工作自动** | **殖民者栏五类角色分组白名单条件**（与分组标记页共用同一份配置）、工作自动开关、每人最多核心工作数（默认 3）、技能保底高级/中级阈值（默认 8/12 → 优先级 3/2）、研究员搬运清洁降级、重配周期（默认 60s）、战斗中暂停自动、立即重配工作 |
+| **工作自动** | **殖民者栏五类角色分组白名单条件**（与分组标记页共用同一份配置）、工作自动开关、每人最多核心工作数（默认 3）、技能保底高级/中级阈值（默认 8/12 → 优先级 3/2）、研究员搬运清洁降级、重配周期（默认 60s）、战斗中按地图暂停自动、立即重配工作 |
 | **自动携带** | 顶部启用开关、携带周期（默认 100s）、立即执行/恢复默认，下分三个配置块：**食物**（总量默认 3）、**成瘾品**（10 项逐项数量 + 用药方案开关与立即分配）、**强化血清**（4 项逐项数量，默认仅高价值单位） |
 | **自动装备** | 启用开关（默认关闭）、允许为难民等临时成员装备（默认关闭）、检查周期（默认 100s）、立即装备/恢复默认；**角色装备白名单**（五类角色 × 近战/远程/投掷/副武器数）；**武器优先级**（最低品质、换装最小提升、投掷物种类上限）；**护甲与服装**（独立子开关、战斗/工作双档案、裸体主义者例外、评分预设、最低耐久、最远拾取距离）；**着装范围**说明 |
 | **通用调试** | 主开关（关闭后所有自动模块暂停执行）、调试日志、殖民者栏默认排序 |
@@ -76,6 +76,8 @@
 | `Normal` | 默认 |
 
 温度情境判据与当前穿着无关（按固有舒适区间，排除衣物绝缘），进入与退出对称滞回 2500 tick，避免穿衣后情境自翻转或跨门槛时来回切换档案。
+
+自动调度的玩家侧战斗信号（`CombatSignalRules.IsCombatJob`）与上表 `Combat` 同口径：只统计玩家阵营人类like（未死亡/未倒地），已征召或执行非狩猎的 `alwaysShowWeapon` Job 才算战斗，`Hunt`/`PredatorHunt` 不计入；命中后只阻塞该地图的工作/携带/装备派发，其他地图照常（`skipAutoInCombat` 关闭时不阻塞）；战斗档案的袭击窗口仍为全局语义（仅信号源复用同一次扫描的敌对存在结果）。
 
 ## 全局价值评级档次（CombatTier）
 
@@ -335,11 +337,13 @@ Passion 量化：None=0, Minor=1, Major=2。
 
 - **入口**：由 Harmony Postfix on `TickManager.DoSingleTick` 每 tick 调用 `AutoExecutor.TryTick()`。不向存档注入 GameComponent（新存档零 MOD 组件写入，卸载 MOD 后加载更干净）；旧存档中残留的 `AutoEverythingGameComponent` 仍会调用 `TryTick`，60 tick 门控保证幂等无双倍执行
 - **静态门控**：每 60 tick 检查一次殖民者数量变化、全人类单位数量变化与周期触发
-- **周期触发**：人员评级每 3000 tick（约 50 秒）执行一次（走 `TierCacheService` 2500 tick 评级缓存）；自动携带每 6000 tick（约 100 秒）执行一次（战斗中暂停）；自动装备按配置周期（默认 6000 tick，30–300 秒可调）+ 装备生成/销毁事件脏标执行（战斗中暂停）；工作重配为事件驱动，无周期触发；角色定位图标由殖民者栏 Postfix 每帧绘制（判定结果按 Pawn 缓存 2500 tick，特质/技能变化最迟 42 秒内反映），S+ 高价值扫描为人员变动事件触发，无周期执行；战斗检测在同一检查周期内惰性单次计算，多分支共享结果
-- **殖民者数量变化检测**：`PawnsFinder.AllMaps_FreeColonists.Count` 增加或减少 → 标记 `work.pending` 待触发（不立即执行）。增加时额外触发评级（仅更新 Nick 前缀，不打断 Job）。工作重配延迟到冷却 2500 tick 结束且 `AnyCombatActive()` 返回 false（无殖民者征召 + 无战斗 Job）时才真正执行。延迟机制避免战斗中死亡连锁触发 `ReallocateAll`，打断医生正在执行的手术/治疗 Job。【自动】面板手动开启（`TriggerWorkNow`）不受冷却限制，立即执行
-- **全人类单位数量变化检测**：`CountAllHumanlikeSpawned()`（含殖民者/奴隶/囚犯/敌对/中立/盟友/野生）增加时，若 `autoMarkPawn` 开启则立即调用 `ExecuteMark(resetTracking=false)` 扫描新增高价值目标，有新发现时弹消息
-- **首次初始化守卫**：`work.lastTick`/`lastTierTick` < 0 时设为当前 tick 不触发，避免存档加载误触发
-- **换档/读档重置**：读档、开新局（`Current.Game` 变为新实例）或 tick 回退时，由 `RuntimeState.EnsureCurrentSession()` 在 `TryTick` 第一行统一复位各模块的运行时静态状态（各阶段计时器与殖民者/人类计数、高价值通知去重、装备档案与冷却、携带/评级/图标/伤痕缓存、温度滞回状态、用药政策引用、排序角色缓存），避免上一局状态带入下一局；主开关关闭时同样执行，不改存档与设置
+- **周期触发**：人员评级每 3000 tick（约 50 秒）执行一次（走 `TierCacheService` 2500 tick 评级缓存）；自动携带每 6000 tick（约 100 秒）周期执行（被战斗阻塞的地图跳过）；自动装备按配置周期（默认 6000 tick，30–300 秒可调）+ 装备生成/销毁事件脏标执行（被战斗阻塞的地图跳过）；工作重配为事件 + 周期（默认 3600 tick，约 60 秒，可在面板调整，被战斗阻塞的地图跳过）；角色定位图标由殖民者栏 Postfix 每帧绘制（判定结果按 Pawn 缓存 2500 tick，特质/技能变化最迟 42 秒内反映），S+ 高价值扫描为人员变动事件触发，无周期执行
+- **合并扫描与重阶段错峰**：每 60 tick 检查周期内对全图已生成 Pawn 的单次合并扫描（`SweepWorldSignals`）同时产出人类like 计数、玩家侧战斗阻塞地图与敌对存在标志（后两者按需惰性计算）；重阶段（工作/携带/装备）每次检查最多执行一个，由 `SchedulerRules.SelectHeavyPhase` 按逾期 tick 最大者优先（并列 work → equip → carry），被延后者保持到期状态、下一检查周期补跑（至多推迟 60 tick），不丢触发；评级与用药方案联动不占重阶段名额
+- **殖民者数量变化检测**：`PawnsFinder.AllMaps_FreeColonists.Count` 增加或减少 → 标记 `work.pending` 待触发（不立即执行）。增加时额外触发评级（仅更新 Nick 前缀，不打断 Job）。工作重配延迟到冷却 2500 tick 结束且未被战斗阻塞时才真正执行（仅跳过被阻塞地图的 Pawn；全部地图阻塞时保持到期状态，解除后立即补跑）。延迟机制避免战斗中死亡连锁触发 `ReallocateAll`，打断医生正在执行的手术/治疗 Job。【自动】面板手动开启（`TriggerWorkNow`）不受冷却限制，但同样受战斗守卫：先强制刷新战斗信号，全部地图阻塞时弹跳过提示并拒绝执行，部分阻塞时只处理未阻塞地图
+- **按地图战斗阻塞（`CombatGate`）**：`SweepWorldSignals` 把存在玩家侧战斗信号的地图写入 `CombatGate`；`WorkAllocator`（跳过被阻塞地图的 Pawn，无地图 Pawn 照常）、`CarryAllocator`（收集时跳过被阻塞地图 Colonist）、`EquipAllocator`（不收集被阻塞地图的装备候选、跳过被阻塞地图 Pawn）只读 `CombatGate.IsBlocked(map)`；`TriggerWorkNow` / `TriggerCarryNow` / `TriggerEquipNow` 统一先刷新信号，全部地图被阻塞才弹跳过消息并拒绝。换档/读档时随 `AutoExecutor.ResetRuntimeState()` 清空阻塞集合
+- **全人类单位数量变化检测**：合并扫描产出的可管理人类like 计数（含殖民者/奴隶/囚犯/敌对/中立/盟友/野生）变化时，若 `autoMarkPawn` 开启则立即调用 `ExecuteMark(resetTracking=false)` 扫描新增高价值目标，有新发现时弹消息
+- **首次初始化守卫**：`work.lastTick`/`lastTierTick` < 0 时设为当前 tick 不触发，避免存档加载误触发；work/equip/carry 的起点按 `SchedulerRules.StaggerOffsetTicks` 错位（偏移后 clamp ≥0，首跑仍不早于各自完整周期），降低周期公倍数 tick 多阶段同时到期概率
+- **换档/读档重置**：读档、开新局（`Current.Game` 变为新实例）或 tick 回退时，由 `RuntimeState.EnsureCurrentSession()` 在 `TryTick` 第一行统一复位各模块的运行时静态状态（各阶段计时器与殖民者/人类计数、战斗阻塞集合与敌对标志、高价值通知去重、装备档案与冷却、携带/评级/图标/伤痕缓存、温度滞回状态、用药政策引用、排序角色缓存），避免上一局状态带入下一局；主开关关闭时同样执行，不改存档与设置
 - **错误隔离**：工作、评级、标记、携带、装备各自独立 try-catch + `Log.ErrorOnce`，salt 独立（Work=0xA200 / Tier=0xA300 / Mark=0xA500 / Carry=0xA400 / Equip=0xA700）
 - **自动周期路径不弹消息框**（避免刷屏），仅走 `AEDebug.Log`；手动触发路径弹 `Messages.Message` 给玩家反馈
 
@@ -491,7 +495,7 @@ RimWorld 药品政策系统每 tick 检查背包，实际数量超过"携带"列
 ### 派发机制
 
 - **触发**：周期 6000 tick（约 100 秒）+ 【自动】面板开启时立即触发
-- **战斗过滤**：复用 `AutoExecutor.AnyCombatActive()`，战斗中暂停派发
+- **战斗过滤**：按地图阻塞（`CombatGate.IsBlocked`）——有玩家侧战斗信号（征召或非狩猎 `alwaysShowWeapon` Job）的地图暂停派发，其他地图照常；狩猎不计入战斗；`skipAutoInCombat` 关闭时不阻塞
 - **单次单 Pawn 单物品**：每周期每 Pawn 最多派发一个 `TakeInventory` Job，避免互相覆盖；缺其他物品下周期再处理
 - **物品查找**：`map.listerThings.ThingsOfDef(def)` + 手动最近搜索，跳过 Spawned=false / Forbidden / 已被他人预约的目标（`map.reservationManager.CanReserve` 检查）/ 允许区域外的目标（`EffectiveAreaRestrictionInPawnCurrentMap`，殖民者划定允许区域后只在区域内拾取，防止跑出安全区）/ 迷雾中的目标（寻路不可达且拾取等于探雾作弊）
 - **派发数量**：`Math.Min(缺失量, 目标堆叠数)`，避免一次拿空整个仓库堆
@@ -594,7 +598,7 @@ RimWorld 药品政策系统每 tick 检查背包，实际数量超过"携带"列
 ### 执行与过滤
 
 - **触发**：周期（默认 6000 tick / 100 秒，可调 30–300 秒）+ 武器/服装生成或销毁事件置脏 + 【自动】面板“立即装备”。
-- **战斗过滤**：`AnyCombatActive()` 为真时暂停派发；开启战斗/工作双档案后，袭击换装窗口内例外放行（周期降为 300 tick，只换服装，且只处理身后 15 格无敌人的 Pawn）。
+- **战斗过滤**：按地图阻塞（`CombatGate.IsBlocked`），被阻塞地图不收集装备候选也不派发；开启战斗/工作双档案后，袭击换装窗口内例外放行（窗口仍为全局语义、周期降为 300 tick，只换服装，且只处理身后 15 格无敌人的 Pawn）
 - **跳过**：食尸鬼、奴隶、囚犯、儿童、非自由殖民者、征召/倒地/精神崩溃、医疗中/卧床休养、仪式/聚会/商队组建、睡眠/冥想/死眠/实体研究、玩家强制 Job。
 - **任务临时成员**：难民、逃兵等 quest lodger 默认不自动装备（他们离开殖民地时会带走装备）；勾选「允许为难民等临时成员装备」后与正式殖民者同样处理。已被他们穿上的装备不会被主动收回。
 - **单 Pawn 单 Job**：每轮每个殖民者最多派发一个 `Equip` / `Wear` / `TakeInventory` Job，失败下轮再试。
@@ -748,6 +752,9 @@ Source/AutoEverything/
 │   ├── PawnCollector.cs                   # 殖民者+食尸鬼统一收集（AllManagedPawns）
 │   ├── TierCacheService.cs                # 评级共享缓存（2500 tick TTL，自动 cleanup）
 │   ├── SettingsFlushRules.cs              # 设置写盘防抖判定纯逻辑（停改 0.25s 后落盘，可单测）
+│   ├── CombatSignalRules.cs               # 玩家侧战斗信号判定纯逻辑（狩猎不算战斗，可单测）
+│   ├── SchedulerRules.cs                  # 调度到期/首次错峰偏移/重阶段选择纯逻辑（可单测）
+│   ├── CombatGate.cs                      # 按地图战斗阻塞集合（AutoExecutor 写入，分配器只读）
 │   ├── TierTagHelper.cs                   # 评级前缀剥离工具
 │   ├── TraitDefCache.cs                   # TraitDef 查询缓存
 │   ├── PassionHelper.cs                   # VSE 兼容 passion tier 映射
@@ -805,11 +812,11 @@ Source/AutoEverything/
 |------|------|------|
 | Harmony Postfix on `TickManager.DoSingleTick` | 每 tick | 调用 `AutoExecutor.TryTick()`；不向存档注入 GameComponent，旧存档残留组件双路调用由 60 tick 门控保证幂等 |
 | `RuntimeState` 会话切换检测 | 每 tick（轻量引用比较） | `TryTick` 第一行检查 `Current.Game` 引用变化或 tick 回退：换档/读档/新开局时统一重置各模块运行时静态状态（主开关关闭时同样执行） |
-| `AutoExecutor` 殖民者检查 | 60 tick | 殖民者数量增减时标记 `work.pending`；增加时立即触发评级 |
-| `AutoExecutor` 工作重配 | 事件驱动 + 冷却 2500 tick + 战斗过滤 | 殖民者增减时标记待触发，冷却结束且 `AnyCombatActive()`=false（无征召+无战斗 Job）才执行；【自动】面板手动开启时立即执行。避免战斗中死亡连锁打断手术 |
-| `AutoExecutor` 人员评级 | 3000 tick | 周期 + 新增殖民者 + 【自动】面板"立即评级"触发 |
-| `AutoExecutor` 自动装备 | 配置周期（默认 6000 tick）+ 装备生成/销毁事件 + 战斗过滤 | 扫描地图武器/服装，按角色白名单派发 Equip/Wear/TakeInventory；战斗、医疗、仪式、睡眠中跳过；每 Pawn 每轮最多一个 Job |
-| `AutoExecutor` 全人类单位检查 | 60 tick | 全人类单位数量增加时立即触发 Mark 扫描，有新高价值目标时弹消息 |
+| `AutoExecutor` 殖民者检查 / 合并扫描 | 60 tick | 单次 `SweepWorldSignals` 同时产出殖民者计数、人类like 计数、玩家侧战斗阻塞地图与敌对存在标志（按需惰性计算）；殖民者数量增减时标记 `work.pending`，增加时立即触发评级 |
+| `AutoExecutor` 工作重配 | 事件驱动 + 配置周期（默认 3600 tick）+ 冷却 2500 tick + 按地图战斗阻塞 | 殖民者增减时标记待触发；重阶段调度每检查周期最多执行一个，逾期最大者优先（并列 work → equip → carry），被延后者保持到期状态；仅跳过被阻塞地图的 Pawn，【自动】面板手动触发先刷新信号、全部地图阻塞时拒绝 |
+| `AutoExecutor` 人员评级 | 3000 tick | 周期 + 新增殖民者 + 【自动】面板"立即评级"触发（不占重阶段名额） |
+| `AutoExecutor` 自动装备 | 配置周期（默认 6000 tick）+ 装备生成/销毁事件 + 按地图战斗阻塞 | 扫描未阻塞地图的武器/服装，按角色白名单派发 Equip/Wear/TakeInventory；战斗阻塞、医疗、仪式、睡眠中跳过；每 Pawn 每轮最多一个 Job |
+| `AutoExecutor` 全人类单位检查 | 60 tick（合并扫描结果） | 可管理人类like 数量增加时立即触发 Mark 扫描，有新高价值目标时弹消息 |
 | `AutoExecutor` 高价值标记 | 殖民者栏 Postfix 绘制 + 人员变动事件 | 殖民者栏 Rect 右上角绘制角色定位图标（前排盾/远程弓/手工锤/贸易钱袋，统一深红色）；S+ 单位扫描消息通知；与相机缩放解耦；【自动】面板切换时全局重扫描并弹消息；取消勾选自动停止绘制 |
 | 角色缓存 | `RoleCacheInterval`（2500 tick） | 避免每 tick 重复检测 |
 | 死亡 Pawn 字典清理 | 60000 tick | `RoleDetector`/`ContextDetector` 残留条目清理 |

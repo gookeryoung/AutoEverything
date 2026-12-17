@@ -108,6 +108,7 @@ The checkboxes below are the only criteria: a colonist is grouped only when a ch
   <!-- AutoWork -->
   <AE_AutoWorkConfig>Auto Work Config</AE_AutoWorkConfig>
   <AE_GlobalWorkReallocateResult>Reassigned work priorities for {0} colonists</AE_GlobalWorkReallocateResult>
+  <AE_AutoWork_SkippedInCombat>All maps are in combat, immediate work reallocation skipped</AE_AutoWork_SkippedInCombat>
   <AE_TT_GlobalWorkReallocate>Reassign all colonists' (incl. slaves) work priorities via multi-pass coordinated allocation by work category. Emergency (firefighting/patient/bedrest)=1; key work (Doctor/Warden/Childcare/Cooking/PlantCutting) passionate top2=1 and guarantee ≥2; other skill work (Construction/Mining/Growing/Smithing/Tailoring/Crafting/Art) passionate top2=2 and guarantee ≥2; secondary work (Handling/Fishing/Hunting) passionate top2=2 and guarantee ≥2 (Hunting requires ranged weapon + back row first); Research guarantee 1; service work (Hauling/Cleaning) by tier S+=4 / A/B/C=3 / D/X=1 (researcher hauling downgraded to 4 to avoid interrupting research). Sorted by passion→skill→workCount 3-factor, skill ≥12 floor priority=2, ≥8 floor priority=3.</AE_TT_GlobalWorkReallocate>
 
   <!-- ITab bottom checkboxes (auto-execute) -->
@@ -324,7 +325,7 @@ Disabled by default; paused during combat; colonists in medical treatment, ritua
   <AE_TT_SkillFloor>When the related skill reaches a threshold, priority stays at or above the floor value (high → 3, mid → 2).</AE_TT_SkillFloor>
   <AE_TT_ResearchDowngrade>While researching, hauling/cleaning drops to priority 4 so research is not interrupted.</AE_TT_ResearchDowngrade>
   <AE_TT_WorkInterval>Interval of automatic work reallocation. Shorter is more responsive but costs more CPU.</AE_TT_WorkInterval>
-  <AE_TT_SkipInCombat>Pause work reallocation and auto carry during combat (drafted or fighting) to avoid interrupting treatment or leaving posts.</AE_TT_SkipInCombat>
+  <AE_TT_SkipInCombat>During combat, only maps with combat (a player colonist drafted or doing a non-hunting combat job) pause work reallocation, auto carry and auto equip; other maps keep running. Hunting does not count as combat.</AE_TT_SkipInCombat>
   <AE_TT_MarkNotify>Show a message when new high-value pawns are found.</AE_TT_MarkNotify>
   <AE_TT_MarkIncludeNonPlayer>When checked, only non-player factions (hostile/neutral/ally/wild humans) are scanned and marked; when off, only player-faction pawns (colonists/slaves/prisoners) are scanned and marked.</AE_TT_MarkIncludeNonPlayer>
   <AE_TT_MarkTier>Pawns at or above this tier are treated as high value; it also sets the minimum tier for serum carrying.</AE_TT_MarkTier>

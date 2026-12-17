@@ -168,12 +168,14 @@ namespace AutoEverything.Core
             if (tick - lastCheckTick < CheckInterval) return;
             lastCheckTick = tick;
 
-            // 首次初始化守卫
+            // 首次初始化守卫：重阶段按 StaggerOffsetTicks 错位起点（ADR 0002 D5），
+            // 避免运行到公倍数 tick 时多个重阶段同帧执行；clamp ≥0 保持"未初始化哨兵为负"的判定语义。
+            // 首跑仍不会早于各自的完整周期（tick - lastTick 初始差值 < interval）。
             if (work.lastTick < 0)
             {
-                work.lastTick = tick;
-                carry.lastTick = tick;
-                equip.lastTick = tick;
+                work.lastTick = Math.Max(0, tick - SchedulerRules.StaggerOffsetTicks(WorkExecuteInterval, 0, 3));
+                equip.lastTick = Math.Max(0, tick - SchedulerRules.StaggerOffsetTicks(EquipExecuteInterval, 1, 3));
+                carry.lastTick = Math.Max(0, tick - SchedulerRules.StaggerOffsetTicks(CarryExecuteInterval, 2, 3));
                 drugPolicy.lastTick = tick;
                 lastTierTick = tick;
                 lastColonistCount = PawnsFinder.AllMaps_FreeColonists.Count;
