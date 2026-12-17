@@ -112,9 +112,8 @@ namespace AutoEverything.Core
         // 计数覆盖全部人类like 单位（不区分扫描范围），范围过滤由 PawnMarker.IsMarkableTarget 负责
         private static int lastAllHumanlikeCount = -1;
 
-        // 玩家侧战斗信号阻塞的地图集合（ADR 0002）：由合并扫描写入，手动触发前强制刷新。
-        // 仅当 AESettings.skipAutoInCombat 开启时计算与生效；换档/读档时随 ResetRuntimeState 清空。
-        private static readonly HashSet<Map> blockedMaps = new HashSet<Map>();
+        // 玩家侧战斗信号阻塞的地图集合由 <see cref="CombatGate"/> 持有（ADR 0002）：
+        // 由合并扫描写入，手动触发前强制刷新；仅当 AESettings.skipAutoInCombat 开启时生效。
 
         // 最近一次合并扫描的"地图上是否存在敌对单位"结果（仅自动装备+战斗档案开启时更新）
         private static bool anyHostileSpawned;
@@ -145,7 +144,7 @@ namespace AutoEverything.Core
             lastCheckTick = -9999;
             lastColonistCount = -1;
             lastAllHumanlikeCount = -1;
-            blockedMaps.Clear();
+            CombatGate.Clear();
             anyHostileSpawned = false;
             allMarkedBuffer.Clear();
             newlyMarkedBuffer.Clear();
@@ -267,8 +266,9 @@ namespace AutoEverything.Core
                 ? Math.Max(1, carryElapsed - CarryExecuteInterval)
                 : -1;
 
-            // 战斗阻塞：存在玩家侧战斗信号时暂停重阶段；未执行的阶段保持到期状态，解除后立即补跑
-            if (AESettings.skipAutoInCombat && blockedMaps.Count > 0)
+            // 战斗阻塞（ADR 0002）：仅全部地图被阻塞时暂停重阶段（部分阻塞由分配器按地图跳过）；
+            // 未执行的阶段保持到期状态，解除后立即补跑；袭击换装窗口（默认关闭）例外放行装备
+            if (AllMapsCombatBlocked())
             {
                 workOverdue = -1;
                 carryOverdue = -1;
@@ -304,9 +304,17 @@ namespace AutoEverything.Core
 
         /// <summary>
         /// ITab 勾选时调用：立即执行工作重配并弹消息框。
+        /// 与携带/装备一致受战斗暂停约束：先刷新战斗信号，全部地图被阻塞时弹提示并拒绝执行，
+        /// 避免 SetPriority 取消医疗/战斗中的 Job；部分阻塞时只处理未阻塞地图。
         /// </summary>
         public static void TriggerWorkNow()
         {
+            RefreshCombatSignals();
+            if (AllMapsCombatBlocked())
+            {
+                Messages.Message("AE_AutoWork_SkippedInCombat".Translate(), MessageTypeDefOf.RejectInput);
+                return;
+            }
             ExecuteWork(Find.TickManager.TicksGame, showMessage: true);
         }
 
@@ -337,7 +345,7 @@ namespace AutoEverything.Core
         public static void TriggerCarryNow()
         {
             RefreshCombatSignals();
-            if (AESettings.skipAutoInCombat && blockedMaps.Count > 0)
+            if (AllMapsCombatBlocked())
             {
                 Messages.Message("AE_AutoCarry_SkippedInCombat".Translate(), MessageTypeDefOf.RejectInput);
                 return;
@@ -352,7 +360,7 @@ namespace AutoEverything.Core
         public static void TriggerEquipNow()
         {
             RefreshCombatSignals();
-            if (AESettings.skipAutoInCombat && blockedMaps.Count > 0)
+            if (AllMapsCombatBlocked())
             {
                 Messages.Message("AE_AutoEquip_SkippedInCombat".Translate(), MessageTypeDefOf.RejectInput);
                 return;
@@ -526,11 +534,31 @@ namespace AutoEverything.Core
         /// </summary>
         public static bool IsMapCombatBlocked(Map map)
         {
-            return map != null && AESettings.skipAutoInCombat && blockedMaps.Contains(map);
+            return CombatGate.IsBlocked(map);
         }
 
         /// <summary>
-        /// 手动触发前强制刷新玩家侧战斗信号（ADR 0002）：同步一次全图扫描，只更新 blockedMaps，
+        /// 当前是否存在地图且全部地图都被战斗阻塞（ADR 0002 C4）：
+        /// skipAutoInCombat 关闭或无地图时返回 false；部分阻塞返回 false（由分配器按地图跳过）。
+        /// </summary>
+        private static bool AllMapsCombatBlocked()
+        {
+            if (!AESettings.skipAutoInCombat) return false;
+            List<Map> maps = Find.Maps;
+            if (maps == null || maps.Count == 0) return false;
+            bool anyMap = false;
+            for (int i = 0; i < maps.Count; i++)
+            {
+                Map map = maps[i];
+                if (map == null) continue;
+                anyMap = true;
+                if (!CombatGate.IsBlocked(map)) return false;
+            }
+            return anyMap;
+        }
+
+        /// <summary>
+        /// 手动触发前强制刷新玩家侧战斗信号（ADR 0002）：同步一次全图扫描，只更新 CombatGate，
         /// 不修改敌对存在标志与人类like 计数缓存。
         /// </summary>
         private static void RefreshCombatSignals()
@@ -550,7 +578,7 @@ namespace AutoEverything.Core
         {
             bool scanCombat = needCombatSignal && AESettings.skipAutoInCombat;
             if (scanCombat || !AESettings.skipAutoInCombat)
-                blockedMaps.Clear();
+                CombatGate.Clear();
 
             int humanlikeCount = 0;
             bool hostileFound = false;
@@ -588,7 +616,7 @@ namespace AutoEverything.Core
                             hostileFound = true;
                     }
 
-                    if (mapBlocked) blockedMaps.Add(map);
+                    if (mapBlocked) CombatGate.Add(map);
                 }
             }
 

@@ -12,7 +12,7 @@ namespace AutoEverything.AutoCarry
     /// 对缺物品的殖民者派发 TakeInventory Job 让其去仓库拾取。
     ///
     /// 触发方式：AutoExecutor 周期触发（6000 tick）+ ITab 勾选时立即触发。
-    /// 战斗过滤：复用 AutoExecutor.AnyCombatActive()，战斗中暂停派发。
+    /// 战斗过滤：按地图阻塞（ADR 0002）——读取 <see cref="CombatGate.IsBlocked"/>，被阻塞地图暂停派发，其他地图照常。
     /// 医疗守卫：复用 PawnJobGuard.ShouldSkipForMedical()，正在手术/休养的殖民者跳过。
     /// 仪式守卫：复用 PawnJobGuard.IsInRitualOrGathering()，仪式/聚会/商队组建参与者跳过。
     /// 活动守卫：复用 PawnJobGuard.IsDoingProtectedActivity()，睡眠/冥想/死眠/实体研究/玩家命令不打断。
@@ -39,8 +39,8 @@ namespace AutoEverything.AutoCarry
         /// 遍历所有自由殖民者，对缺物品者派发 TakeInventory Job。
         /// 返回受影响的殖民者数量（即派发了 Job 的 Pawn 数）。
         ///
-        /// 调用方职责：战斗过滤（AnyCombatActive）由 AutoExecutor 在调用前判断。
-        /// 本方法不再二次检查战斗状态——ITab 手动触发也应受战斗过滤约束（调用方控制）。
+        /// 调用方职责：自动调度与手动触发均由 AutoExecutor 刷新战斗信号后调用；
+        /// 本方法按地图读取 <see cref="CombatGate.IsBlocked"/> 跳过被阻塞地图上的殖民者（无地图/其他地图照常）。
         /// </summary>
         public static int ReallocateAll()
         {
@@ -52,6 +52,8 @@ namespace AutoEverything.AutoCarry
                 if (PawnCarryChecker.ShouldSkipForCarry(pawn)) continue;
                 // 跨地图的殖民者（如乘穿梭机/运输舱中）无 Map 时跳过
                 if (pawn.Map == null) continue;
+                // 按地图战斗阻塞（ADR 0002）：被阻塞地图暂停派发
+                if (CombatGate.IsBlocked(pawn.Map)) continue;
                 candidatePawns.Add(pawn);
             }
 

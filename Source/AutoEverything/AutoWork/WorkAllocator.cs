@@ -217,6 +217,7 @@ namespace AutoEverything.AutoWork
             // 取消医生正在执行的 TendPatient/DoBill(Bill_Medical)，导致手术死循环或伤员失救
             // 仪式守卫：仪式/聚会/商队组建参与者跳过，SetPriority 取消 Job 会中断仪式（下周期补配）
             // 玩家命令守卫：playerForced 的 Job 是玩家手动指派，优先级变化触发重评估会取消玩家命令
+            // 战斗阻塞（ADR 0002）：位于发生玩家侧战斗信号的地图上的 Pawn 跳过，其他地图照常处理
             candidatePawns.Clear();
             foreach (Map map in Find.Maps)
             {
@@ -282,6 +283,8 @@ namespace AutoEverything.AutoWork
             if (DLCCompat.IsGhoul(pawn)) return;
             if (!PawnSuitabilityChecker.CanManageGear(pawn)) return;
             if (pawn.Dead || pawn.Downed) return;
+            // 按地图战斗阻塞（ADR 0002）：无地图 Pawn（远行队等）不阻塞
+            if (CombatGate.IsBlocked(pawn.Map)) return;
             if (pawn.workSettings == null) return;
             if (PawnJobGuard.ShouldSkipForMedical(pawn)) return;
             if (PawnJobGuard.IsInRitualOrGathering(pawn)) return;

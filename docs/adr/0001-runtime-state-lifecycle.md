@@ -113,7 +113,7 @@ if (!AESettings.enabled) return;
 
 | 模块 | 方法 | 复位内容 |
 |---|---|---|
-| `AutoExecutor` | `ResetRuntimeState()` | `work/carry/equip/drugPolicy` 回 `lastTick=-9999,pending=false`；`lastTierTick=-9999`、`lastCheckTick=-9999`；`lastColonistCount=-1`、`lastAllHumanlikeCount=-1`；`allMarkedBuffer`/`newlyMarkedBuffer` 清空 |
+| `AutoExecutor` | `ResetRuntimeState()` | `work/carry/equip/drugPolicy` 回 `lastTick=-9999,pending=false`；`lastTierTick=-9999`、`lastCheckTick=-9999`；`lastColonistCount=-1`、`lastAllHumanlikeCount=-1`；`CombatGate.Clear()`（ADR 0002 按地图战斗阻塞集合）、`anyHostileSpawned=false`；`allMarkedBuffer`/`newlyMarkedBuffer` 清空 |
 | `TierCacheService` | `ResetRuntimeState()` | `cache.Clear()`、`lastCleanupTick=-9999` |
 | `PawnMarker` | `ResetRuntimeState()` | `notifiedMarkedIds.Clear()`、`categoryCache.Clear()`、`lastCategoryCleanupTick=-9999`、扫描缓冲清空 |
 | `EquipAllocator` | `ResetRuntimeState()` | `IsDirty=false`、`detailCollecting=false`、`DetailLines.Clear()`、`raidActive=false`、`lastHostileTick=-99999`、`CombatArmingActive=false`、`LastProfileSwitchTick`/`CombatSwitchCount`/`ActiveProfile` 清空 |

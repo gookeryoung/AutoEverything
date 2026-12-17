@@ -169,14 +169,14 @@ internal static class SchedulerRules
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 完成 | `Core/CombatSignalRules.cs`、`Core/SchedulerRules.cs`、`Core/AutoExecutor.cs`（合并扫描 `SweepWorldSignals`、删除 3 个独立遍历方法、`SelectHeavyPhase` 单重阶段调度、到期/逾期计算） | `Test/AutoEverything.Tests/CombatSignalRulesTests.cs`（8/8）、`SchedulerRulesTests.cs`（32/32） | 本次提交 |
-| P1 | 未开始 | `Core/CombatGate.cs`、各分配器、`AutoExecutor.Trigger*Now` | 同上 | — |
+| P0 | 完成 | `Core/CombatSignalRules.cs`、`Core/SchedulerRules.cs`、`Core/AutoExecutor.cs`（合并扫描 `SweepWorldSignals`、删除 3 个独立遍历方法、`SelectHeavyPhase` 单重阶段调度、到期/逾期计算） | `Test/AutoEverything.Tests/CombatSignalRulesTests.cs`（8/8）、`SchedulerRulesTests.cs`（32/32） | `44e6c00` |
+| P1 | 完成 | `Core/CombatGate.cs`（独立阻塞集合，`AutoExecutor.ResetRuntimeState` 清空）、`AutoExecutor.TryTick` 仅全地图阻塞时暂停重阶段、`TriggerWorkNow/CarryNow/EquipNow` 统一刷新信号 + 全阻塞守卫、三分配器按地图跳过（`WorkAllocator.TryAddCandidate`、`CarryAllocator.ReallocateAll`、`EquipAllocator.CollectCandidates/ShouldSkipPawn`） | 同上 | 本次提交 |
 | P2 | 未开始 | `Languages/`、`README.md`、`CHANGELOG.md` | `make test-check` | — |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：P0 完成，P1/P2 待实施
-- 已完成：ADR 评审通过改 `Accepted`；P0 代码 + 单测（`make test-check` 全绿）
-- 下一步：P1 拆出 `Core/CombatGate.cs` 并接入三分配器按地图阻塞、手动触发统一守卫（含 `TriggerWorkNow` 守卫与新翻译键 `AE_AutoWork_SkippedInCombat` 的使用）；P2 首次错位起点、翻译文案、README/CHANGELOG、ADR 0001 Reset 职责表同步
-- 已知坑：`CombatGate` 必须独立于 `AutoExecutor` 以避免 Core→AutoWork/AutoCarry/AutoEquip 循环依赖；`blockedMaps` 需纳入 ADR 0001 的换档重置；首次错位起点会使新开局早期 `lastTick` 落为负数时误触发首初始化守卫（需 clamp ≥0 或独立标志）
+- 当前阶段：P0、P1 完成，P2 待实施
+- 已完成：ADR 评审通过改 `Accepted`；P0 纯逻辑 + 单测 + 合并扫描 + 单重阶段调度；P1 `CombatGate` 按地图阻塞 + 三分配器接入 + 手动触发统一守卫（含 `TriggerWorkNow` 守卫）；`make test-check` 全绿
+- 下一步：P2 首次初始化错位起点（`StaggerOffsetTicks`，注意 `lastTick` 需 clamp ≥0 以保持首初始化守卫 `work.lastTick < 0` 语义）；中英文翻译（更新 `AE_TT_SkipInCombat`、新增 `AE_AutoWork_SkippedInCombat`）；README「自动执行」「评估周期」「情境检测规则」「目录结构」与 CHANGELOG `[Unreleased]` 同步
+- 已知坑：`CombatGate` 必须独立于 `AutoExecutor` 以避免 Core→AutoWork/AutoCarry/AutoEquip 循环依赖（已落地）；`blockedMaps` 已纳入 ADR 0001 换档重置；`AE_AutoWork_SkippedInCombat` 在 P2 补齐前为缺失键
 - 最近一次全绿：2026-12-17 `make test-check`（`[CombatSignalRules] 8/8`、`[SchedulerRules] 32/32`、`All tests passed.`）

@@ -14,7 +14,8 @@ namespace AutoEverything.AutoEquip
     /// 安全边界：
     /// - 只取地图上已生成、未禁用、未被预留的物品，不扒其他殖民者身上的装备；
     /// - 每个 Pawn 每轮最多派发一个 Job，避免互相覆盖；
-    /// - 战斗、医疗、仪式、睡眠、玩家强制 Job 等状态直接跳过。
+    /// - 战斗、医疗、仪式、睡眠、玩家强制 Job 等状态直接跳过；
+    /// - 战斗过滤按地图阻塞（ADR 0002）：收集候选与 Pawn 时跳过 <see cref="CombatGate.IsBlocked"/> 的地图。
     /// </summary>
     public static class EquipAllocator
     {
@@ -126,6 +127,8 @@ namespace AutoEverything.AutoEquip
             {
                 Map map = maps[m];
                 if (map == null) continue;
+                // 按地图战斗阻塞（ADR 0002）：被阻塞地图不收集装备候选，也不派发
+                if (CombatGate.IsBlocked(map)) continue;
 
                 List<Thing> weapons = map.listerThings.ThingsInGroup(ThingRequestGroup.Weapon);
                 if (weapons != null)
@@ -175,6 +178,8 @@ namespace AutoEverything.AutoEquip
         private static bool ShouldSkipPawn(Pawn pawn)
         {
             if (pawn == null || pawn.Dead || !pawn.Spawned || pawn.Map == null) return true;
+            // 按地图战斗阻塞（ADR 0002）：被阻塞地图暂停装备派发
+            if (CombatGate.IsBlocked(pawn.Map)) return true;
             if (!PawnSuitabilityChecker.CanManageGear(pawn)) return true;
             if (!pawn.IsColonist) return true;
             // 难民/逃兵等任务临时成员离开时会带走装备，默认不为他们派发任何 Job
