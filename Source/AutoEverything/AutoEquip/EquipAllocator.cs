@@ -239,9 +239,13 @@ namespace AutoEverything.AutoEquip
         private static bool CanArmForCombat(Pawn pawn)
         {
             if (!CombatArmingActive || pawn.Drafted) return false;
+            int id = pawn.thingIDNumber;
+            ApparelProfile stored;
+            bool hasStored = ActiveProfile.TryGetValue(id, out stored);
             int count;
-            if (CombatSwitchCount.TryGetValue(pawn.thingIDNumber, out count)
-                && count >= MaxCombatSwitchesPerRaid) return false;
+            CombatSwitchCount.TryGetValue(id, out count);
+            if (!EquipPolicy.CanUseCombatProfile(hasStored, (int)stored, (int)ApparelProfile.Combat,
+                    count, MaxCombatSwitchesPerRaid)) return false;
             return !AnyHostileNear(pawn, HostileSafeRadius);
         }
 
@@ -279,11 +283,14 @@ namespace AutoEverything.AutoEquip
         {
             int id = pawn.thingIDNumber;
             ApparelProfile stored;
-            if (ActiveProfile.TryGetValue(id, out stored) && stored != profile)
+            bool hasStored = ActiveProfile.TryGetValue(id, out stored);
+            if (hasStored && stored != profile)
                 LastProfileSwitchTick[id] = tick;
             ActiveProfile[id] = profile;
 
             if (profile != ApparelProfile.Combat) return;
+            // 只有切入战斗档案才消耗预算；同一战斗档案内多件护甲/服装逐件补齐不重复计数
+            if (!EquipPolicy.CountsAsCombatSwitch(hasStored, (int)stored, (int)ApparelProfile.Combat)) return;
             int count;
             CombatSwitchCount.TryGetValue(id, out count);
             CombatSwitchCount[id] = count + 1;

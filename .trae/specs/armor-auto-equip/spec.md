@@ -330,6 +330,7 @@ Disarming --(换回工作服完成)--> Peace
 5. （2026-12-17 修复）温度情境 `Cold`/`Hot` 的判据改为「不含当前衣物的固有舒适区间」（原版 `ComfyTemperatureMin/Max` 的 `StatPart_GearStatOffset` 含已穿衣物绝缘，会导致穿衣后情境/需求自翻转、反复换装），进入与退出对称 2500 tick 滞回；舒适分量的冷/热需求同样改用该固有区间。同款衣物冲突按物品实例判定，服装档案切换 2500 tick 冷却对所有档案生效（见 CHANGELOG）。
 6. （2026-12-17 修复）耐久下限改为按候选件自身耐久判断（`EquipPolicy.PassesApparelDurabilityFloor`）：原实现误用整套最低耐久，导致一件低耐久旧衣挡住其他部位升级；低于下限的候选仅允许「从更差换到更好」，整套最差耐久被提升时仍按紧急替换放行并跳过评分阈值。
 7. （2026-12-17 修复）特化武器豁免最低品质门槛（`EquipPolicy.PassesQualityFloor`，与 UI Tooltip 一致）；单 Pawn 异常隔离补全；跳过仪式/聚会/商队组建与冥想/死眠/实体研究等受保护活动；清理重复候选过滤与未使用的 `ApparelScorer.EndRound`。
+8. （2026-12-17 修复）战斗档案换装预算口径明确为「每轮袭击切入战斗档案的次数」（`EquipPolicy.CountsAsCombatSwitch` / `CanUseCombatProfile`）：同一战斗档案内逐件补齐护甲/服装不重复消耗预算，已处于战斗档案时不受预算拦截（原实现按 Wear Job 次数计数，三件套穿到第 3 件即耗尽）。
 
 ## 10. 破坏性变更与存档迁移
 

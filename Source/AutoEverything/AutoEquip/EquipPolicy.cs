@@ -140,5 +140,27 @@ namespace AutoEverything.AutoEquip
         {
             return isQuestLodger && !allowQuestLodgers;
         }
+
+        /// <summary>
+        /// 战斗档案换装预算（纯逻辑）：只有从其他档案切入战斗档案才计一次；
+        /// 已在战斗档案内继续补齐多件护甲/服装不重复计数
+        /// （按 Wear Job 次数计数会让三件套护甲穿到第 3 件就耗尽预算被跳过）。
+        /// </summary>
+        public static bool CountsAsCombatSwitch(bool hasStoredProfile, int storedProfile, int combatProfile)
+        {
+            return !hasStoredProfile || storedProfile != combatProfile;
+        }
+
+        /// <summary>
+        /// 战斗档案可用性（纯逻辑）：
+        /// - 已处于战斗档案：允许继续（补齐整套、单次预算内多次换件不受限）；
+        /// - 尚不在战斗档案：本轮袭击的切入次数必须未达到上限。
+        /// </summary>
+        public static bool CanUseCombatProfile(bool hasStoredProfile, int storedProfile, int combatProfile,
+            int switchesUsed, int maxSwitches)
+        {
+            if (hasStoredProfile && storedProfile == combatProfile) return true;
+            return switchesUsed < maxSwitches;
+        }
     }
 }
