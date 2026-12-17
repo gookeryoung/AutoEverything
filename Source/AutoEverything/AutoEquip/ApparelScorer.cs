@@ -118,19 +118,45 @@ namespace AutoEverything.AutoEquip
             input.BluntSurvival = bluntSurvival;
             input.HeatSurvival = heatSurvival;
 
-            if (pawn.health != null)
-            {
-                float needCold;
-                float needHeat;
-                ApparelScoreCore.TemperatureNeed(pawn.GetStatValue(StatDefOf.ComfyTemperatureMin),
-                    pawn.GetStatValue(StatDefOf.ComfyTemperatureMax), pawn.AmbientTemperature,
-                    out needCold, out needHeat);
-                input.NeedCold = needCold;
-                input.NeedHeat = needHeat;
-            }
+            // 需求缺口按「不含当前所穿衣物的固有舒适区间」计算：若直接读 pawn.GetStatValue(ComfyTemperatureMin/Max)，
+            // 原版 StatPart_GearStatOffset 会把当前衣物的绝缘算进去——刚换上保暖衣，舒适区间随之拉宽、需求归零，
+            // 这件衣服的舒适加分立刻消失，候选评分反转后又被换回，形成来回换装死循环。
+            float baseMin;
+            float baseMax;
+            GetBaseComfortRange(pawn, out baseMin, out baseMax);
+            float needCold;
+            float needHeat;
+            ApparelScoreCore.TemperatureNeed(baseMin, baseMax, pawn.AmbientTemperature,
+                out needCold, out needHeat);
+            input.NeedCold = needCold;
+            input.NeedHeat = needHeat;
 
             SetBuffer.Clear();
             return input;
+        }
+
+        /// <summary>
+        /// 返回 Pawn 不含当前所穿衣物的固有舒适温度区间（基因/特性/健康等修正保留）。
+        /// 原版 <c>ComfyTemperatureMin/Max</c> 的 <c>StatPart_GearStatOffset</c> 会减去/加上已穿衣物的绝缘，
+        /// 这里读取当前值后再把已穿衣物的绝缘贡献加回/减去，得到与当前穿着无关的基线区间，
+        /// 使同一套候选在穿上前后的评分保持一致（不随当前衣物反馈漂移）。
+        /// </summary>
+        public static void GetBaseComfortRange(Pawn pawn, out float min, out float max)
+        {
+            min = pawn.GetStatValue(StatDefOf.ComfyTemperatureMin);
+            max = pawn.GetStatValue(StatDefOf.ComfyTemperatureMax);
+            if (pawn.apparel == null) return;
+
+            List<Apparel> worn = pawn.apparel.WornApparel;
+            if (worn == null) return;
+            for (int i = 0; i < worn.Count; i++)
+            {
+                Apparel piece = worn[i];
+                if (piece == null || piece.def == null || piece.Destroyed) continue;
+                PieceStats stats = GetStats(piece);
+                min += stats.InsulationCold;
+                max -= stats.InsulationHeat;
+            }
         }
 
         private static void AccumulateCoverage(Pawn pawn, out float sharpSurvival, out float bluntSurvival,
@@ -193,8 +219,11 @@ namespace AutoEverything.AutoEquip
                 stats.Sharp = apparel.GetStatValue(StatDefOf.ArmorRating_Sharp);
                 stats.Blunt = apparel.GetStatValue(StatDefOf.ArmorRating_Blunt);
                 stats.Heat = apparel.GetStatValue(StatDefOf.ArmorRating_Heat);
-                stats.InsulationCold = apparel.GetStatValue(StatDefOf.Insulation_Cold);
-                stats.InsulationHeat = apparel.GetStatValue(StatDefOf.Insulation_Heat);
+                // 与原版 StatPart_GearStatOffset 口径一致：衣物绝缘 = 属性值 + equippedStatOffsets 偏移
+                stats.InsulationCold = apparel.GetStatValue(StatDefOf.Insulation_Cold)
+                    + StatWorker.StatOffsetFromGear(apparel, StatDefOf.Insulation_Cold);
+                stats.InsulationHeat = apparel.GetStatValue(StatDefOf.Insulation_Heat)
+                    + StatWorker.StatOffsetFromGear(apparel, StatDefOf.Insulation_Heat);
                 stats.MoveOffset = apparel.def.equippedStatOffsets != null
                     ? apparel.def.equippedStatOffsets.GetStatOffsetFromList(StatDefOf.MoveSpeed)
                     : 0f;

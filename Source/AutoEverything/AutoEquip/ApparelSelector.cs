@@ -39,21 +39,23 @@ namespace AutoEverything.AutoEquip
         }
 
         /// <summary>
-        /// 收集穿上 <paramref name="def"/> 后必须脱掉的已穿衣物（同层或跨层部位冲突）。
+        /// 收集穿上 <paramref name="candidate"/> 后必须脱掉的已穿衣物（同层或跨层部位冲突）。
         /// 原版 <c>Pawn_ApparelTracker.Wear</c> 会自动丢弃这些件，所以这里只用于评估代价与保护判断。
+        /// 注意按“物品实例”而不是 def 判断是否同一件：两件同 def 的衣物同层同样互斥（<c>CanWearTogether</c> 为 false），
+        /// 若按 def 跳过，候选会被当成能与已穿同款叠加，评分虚高后会反复换穿两件同款。
         /// </summary>
-        public static void CollectConflicts(Pawn pawn, ThingDef def, List<Apparel> buffer)
+        public static void CollectConflicts(Pawn pawn, Apparel candidate, List<Apparel> buffer)
         {
             buffer.Clear();
-            if (pawn == null || def == null || pawn.apparel == null) return;
+            if (pawn == null || candidate == null || candidate.def == null || pawn.apparel == null) return;
 
             List<Apparel> worn = pawn.apparel.WornApparel;
             if (worn == null) return;
             for (int i = 0; i < worn.Count; i++)
             {
                 Apparel other = worn[i];
-                if (other == null || other.def == null || other.def == def) continue;
-                if (!ApparelUtility.CanWearTogether(def, other.def, pawn.RaceProps.body))
+                if (other == null || other.def == null || other == candidate) continue;
+                if (!ApparelUtility.CanWearTogether(candidate.def, other.def, pawn.RaceProps.body))
                     buffer.Add(other);
             }
         }

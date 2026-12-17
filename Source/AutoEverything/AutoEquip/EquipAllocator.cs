@@ -249,10 +249,12 @@ namespace AutoEverything.AutoEquip
             return false;
         }
 
-        /// <summary>档案切换滞回：切换后 2500 tick 内不再改变档案，避免装备栏来回抖。</summary>
+        /// <summary>
+        /// 档案切换滞回：同一 Pawn 两次档案切换间隔至少 2500 tick，
+        /// 对所有档案（工作/严寒/酷暑/战斗）一律生效，避免档案反复横跳带动换装。
+        /// </summary>
         private static bool CanUseProfile(Pawn pawn, ApparelProfile profile, int tick)
         {
-            if (!AESettings.equipCombatProfileEnabled) return true;
             ApparelProfile stored;
             if (!ActiveProfile.TryGetValue(pawn.thingIDNumber, out stored) || stored == profile) return true;
             int last;
@@ -454,8 +456,10 @@ namespace AutoEverything.AutoEquip
                 if (!ApparelSelector.IsWearableNow(pawn, candidate)) continue;
                 if (WeaponClassifier.IsLockedToOtherPawn(candidate, pawn)) continue;
                 if (maxDistance > 0f && pawn.Position.DistanceTo(candidate.Position) > maxDistance) continue;
+                // 不可达目标不要派发 Job：否则 Job 立刻失败，下一轮又重复派发（与武器候选同一处理）
+                if (!pawn.CanReach(candidate, PathEndMode.Touch, Danger.Deadly)) continue;
 
-                ApparelSelector.CollectConflicts(pawn, candidate.def, ConflictBuffer);
+                ApparelSelector.CollectConflicts(pawn, candidate, ConflictBuffer);
                 if (ConflictBuffer.Count > ApparelScorer.MaxConflictDrops) continue;
                 if (ApparelSelector.WouldBreakRequirement(pawn, ConflictBuffer)) continue;
 

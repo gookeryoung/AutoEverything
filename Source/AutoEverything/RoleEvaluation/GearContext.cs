@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using RimWorld;
 using Verse;
 using AutoEverything.Core;
+using AutoEverything.AutoEquip;
 
 namespace AutoEverything.RoleEvaluation
 {
@@ -17,20 +18,12 @@ namespace AutoEverything.RoleEvaluation
 
     public static class ContextDetector
     {
-        // 记录每个 Pawn 处于极端温度的起始 tick（按 Pawn ID 索引）
-        private static readonly Dictionary<int, int> coldSinceTick = new Dictionary<int, int>();
-        private static readonly Dictionary<int, int> hotSinceTick = new Dictionary<int, int>();
-
-        // 需持续暴露于极端温度一定时间后才触发 Cold/Hot 情境（2500 tick ≈ 42 秒）
-        private const int TempSustainTicks = 2500;
-
-        // thingIDNumber 复用防御窗口：若记录的 tick 距当前超过此值，视为旧 Pawn 残留记录
-        // 6000 tick ≈ 100 秒，Pawn 死亡后 ID 可能被快速复用给新 Pawn，导致新 Pawn 误读旧温度状态
-        private const int IdReuseGuardWindow = 6000;
+        // 每个 Pawn 的温度情境滞回状态（Active / Pending / 计时），见 GearContextCore
+        private static readonly Dictionary<int, TemperatureContextState> tempStates =
+            new Dictionary<int, TemperatureContextState>();
 
         /// <summary>
-        /// 判定 Pawn 当前的装备情境。
-        /// 注：装备评估功能已移除，此方法仅用于 ITab 情境徽章显示。
+        /// 判定 Pawn 当前的装备情境。目前仅自动装备的服装档案选择会读取（Cold/Hot/Work）。
         /// </summary>
         public static GearContext GetContext(Pawn pawn)
         {
@@ -52,57 +45,30 @@ namespace AutoEverything.RoleEvaluation
             if (pawn.CurJob != null && pawn.CurJob.def.alwaysShowWeapon)
                 return LogContextIfChanged(pawn, GearContext.Combat, $"战斗={pawn.CurJob.def.defName}");
 
-            // 温度检测：仅在持续暴露后才触发
-            // 温度判定常量硬编码（原 AESettings.tempDangerMargin 已随装备模块移除）
+            // 温度检测：判据用「不含当前衣物」的固有舒适区间，避免衣物绝缘反过来改变情境（穿上保暖衣→
+            // 舒适区间变宽→情境立刻跳回工作→又换回护甲→42 秒后再受冻的循环）；
+            // 进入与退出对称滞回（GearContextCore：目标情境连续保持 2500 tick 才切换）。
             if (pawn.Map != null)
             {
                 float ambientTemp = pawn.AmbientTemperature;
-                FloatRange comfortRange = pawn.ComfortableTemperatureRange();
+                float baseMin;
+                float baseMax;
+                ApparelScorer.GetBaseComfortRange(pawn, out baseMin, out baseMax);
                 int tick = Find.TickManager.TicksGame;
                 int pawnId = pawn.thingIDNumber;
 
-                float tempDangerMargin = 5f;
-                bool isCold = ambientTemp < comfortRange.min - tempDangerMargin;
-                bool isHot = ambientTemp > comfortRange.max + tempDangerMargin;
+                GearContext desired = GearContextCore.DesiredTemperatureContext(ambientTemp, baseMin, baseMax);
+                TemperatureContextState state;
+                tempStates.TryGetValue(pawnId, out state);
+                state = GearContextCore.Advance(state, desired, tick);
+                tempStates[pawnId] = state;
 
-                if (isCold)
-                {
-                    // 防御 thingIDNumber 复用：若记录的 tick 距当前超过合理窗口，
-                    // 视为旧 Pawn 残留记录（ID 被复用给新 Pawn），清除后重新记录
-                    if (coldSinceTick.TryGetValue(pawnId, out int coldTick)
-                        && tick - coldTick > IdReuseGuardWindow + TempSustainTicks)
-                    {
-                        coldSinceTick.Remove(pawnId);
-                    }
-                    if (!coldSinceTick.ContainsKey(pawnId))
-                        coldSinceTick[pawnId] = tick;
-                    if (tick - coldSinceTick[pawnId] >= TempSustainTicks)
-                        return LogContextIfChanged(pawn, GearContext.Cold,
-                            $"环境={ambientTemp:F1}C, 舒适下限={comfortRange.min:F1}C");
-                }
-                else
-                {
-                    coldSinceTick.Remove(pawnId);
-                }
-
-                if (isHot)
-                {
-                    // 防御 thingIDNumber 复用：同上
-                    if (hotSinceTick.TryGetValue(pawnId, out int hotTick)
-                        && tick - hotTick > IdReuseGuardWindow + TempSustainTicks)
-                    {
-                        hotSinceTick.Remove(pawnId);
-                    }
-                    if (!hotSinceTick.ContainsKey(pawnId))
-                        hotSinceTick[pawnId] = tick;
-                    if (tick - hotSinceTick[pawnId] >= TempSustainTicks)
-                        return LogContextIfChanged(pawn, GearContext.Hot,
-                            $"环境={ambientTemp:F1}C, 舒适上限={comfortRange.max:F1}C");
-                }
-                else
-                {
-                    hotSinceTick.Remove(pawnId);
-                }
+                if (state.Active == GearContext.Cold)
+                    return LogContextIfChanged(pawn, GearContext.Cold,
+                        $"环境={ambientTemp:F1}C, 基础舒适下限={baseMin:F1}C");
+                if (state.Active == GearContext.Hot)
+                    return LogContextIfChanged(pawn, GearContext.Hot,
+                        $"环境={ambientTemp:F1}C, 基础舒适上限={baseMax:F1}C");
             }
 
             // 工作中
