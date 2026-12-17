@@ -21,6 +21,8 @@
 - 用药方案自动配置将携带面板数量同步写入 AE-* 政策"携带"列（活力水/佩诺西林仅 AB+，血清仅 S 档）
 
 ### 变更
+- 配置窗口 UI 架构整理（S1 UI 架构整理）：按页拆分为 `MainTabWindow_AutoEverything.{Rating,Person,Work,Carry,Equip,General}.cs` partial；用 `IDisposable` 的 `UiScope`/`SectionScope` 取代多处手写状态保存与静态卡片几何字段，统一恢复 `Text.WordWrap/Anchor/Font`、`GUI.color/enabled` 并修正字体恢复写死 `GameFont.Small` 的问题；纯逻辑 `ConfigTab`/`TabStatusRules`/`SectionLayout` 抽取并补单测
+- 配置窗口交互一致性增强：标签文案后新增启用状态圆点（`●` 绿色/`○` 灰色，主开关关闭时全部灰色并带悬停说明）；父开关关闭时从属控件灰显保留已保存值并提示需先开启的父开关；所有「立即…」按钮及勾选即时触发改为入队 `UiActionQueue`，由 `AutoExecutor.TryTick` 每 tick 按固定顺序消费一个（换档重置时清空队列）；整数/秒数滑条新增 `−`/`+` 精调按钮，副武器数改为 `− / n / +` 步进（边界禁用）；「立即装备」消息附带前 3 条变更明细（超出显示「…等 N 条」）
 - 服装比较维度修正：不再只比单件护甲值，改为整套装备的部位覆盖 × 分层叠加评估（原实现只看单件，可能为了单件护甲拆掉关键覆盖层）
 - 移动速度惩罚改为读取 `equippedStatOffsets` 原始偏移：原实现用 `GetStatValue` 含 base 1.0，该项实际退化为近常数，惩罚从未真正计入
 - 品质不再同时作为评分项与硬门槛重复计入，只保留 `equipMinQuality` 硬门槛；该门槛现在同时对服装生效，UI 文案由“一般武器的最低品质”改为“一般武器与服装的最低品质”

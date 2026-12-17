@@ -23,18 +23,24 @@
 
 ## 配置入口：底部【自动】面板
 
-游戏内底部主按钮栏在**"世界"右侧**新增【自动】按钮（`MainButtonDef` = `AE_Auto`，order 75）。点击打开详细配置页，所有判定参数按功能分七个标签页展示，修改后**立即生效，停止修改后自动写盘**（约 0.25s 防抖，关闭面板立即落盘；仅评级判定相关参数变化时清空评级缓存）。
+游戏内底部主按钮栏在**"世界"右侧**新增【自动】按钮（`MainButtonDef` = `AE_Auto`，order 75）。点击打开详细配置页，所有判定参数按功能分六个标签页展示，修改后**立即生效，停止修改后自动写盘**（约 0.25s 防抖，关闭面板立即落盘；仅评级判定相关参数变化时清空评级缓存）。
 
 | 标签页 | 主要判定配置项 |
 |--------|----------------|
 | **人员评级** | 评级开关、评级范围（殖民者含食尸鬼 / 访问者 / 奴隶与囚犯，默认全开）、SSS/SS/S 判定规则表（逐条开关 + 工作狂系列双火数格内滑条）、A 档（最少双火 2 / 兴趣合计 3）、B 档（最少双火 1 / 兴趣合计 3）、特殊天赋/技能直接 S、沉鱼落雁+社交双火直接 S、配偶评级豁免及最低档位、立即评级/清除评级 |
 | **分组标记** | **殖民者栏五类角色分组白名单条件**（页内第一块）+ **头像标识规则**（第二块：坚韧/远程/工人/贸易 4 种头像图标的显示开关与白名单条件勾选）+ **高价值自动标记**（第三块：标记开关、高价值档位阈值（默认 S）、扫描范围（仅非玩家阵营 / 仅玩家阵营，二选一）、发现时弹消息、立即扫描标记） |
-| **工作自动** | **殖民者栏五类角色分组白名单条件**（与分组标记页共用同一份配置）、工作自动开关、每人最多核心工作数（默认 3）、技能保底高级/中级阈值（默认 8/12 → 优先级 3/2）、研究员搬运清洁降级、重配周期（默认 60s）、战斗中按地图暂停自动、立即重配工作 |
+| **工作自动** | 工作自动开关、每人最多核心工作数（默认 3）、技能保底高级/中级阈值（默认 8/12 → 优先级 3/2）、研究员搬运清洁降级、重配周期（默认 60s）、战斗中按地图暂停自动、立即重配工作（角色分组配置已移入分组标记页，本页顶部仅提示入口） |
 | **自动携带** | 顶部启用开关、携带周期（默认 100s）、立即执行/恢复默认，下分三个配置块：**食物**（总量默认 3）、**成瘾品**（10 项逐项数量 + 用药方案开关与立即分配）、**强化血清**（4 项逐项数量，默认仅高价值单位） |
-| **自动装备** | 启用开关（默认关闭）、允许为难民等临时成员装备（默认关闭）、检查周期（默认 100s）、立即装备/恢复默认；**角色装备白名单**（五类角色 × 近战/远程/投掷/副武器数）；**武器优先级**（最低品质、换装最小提升、投掷物种类上限）；**护甲与服装**（独立子开关、战斗/工作双档案、裸体主义者例外、评分预设、最低耐久、最远拾取距离）；**着装范围**说明 |
+| **自动装备** | 启用开关（默认关闭）、允许为难民等临时成员装备（默认关闭）、检查周期（默认 100s）、立即装备/恢复默认；**角色装备白名单**（五类角色 × 近战/远程/投掷/副武器数，副武器为 `− / n / +` 步进）；**武器优先级**（最低品质、换装最小提升、投掷物种类上限）；**护甲与服装**（独立子开关、战斗/工作双档案、裸体主义者例外、评分预设、最低耐久、最远拾取距离）；**着装范围**说明 |
 | **通用调试** | 主开关（关闭后所有自动模块暂停执行）、调试日志、殖民者栏默认排序 |
 
 > 默认值与原硬编码规则完全一致，未修改配置时行为不变。上述参数保存在 ModSettings，存档键统一 `ae_` 前缀。
+
+**面板交互约定：**
+- **标签状态圆点**：每个标签文案后显示 `●`（绿色，该页有已启用的自动模块）或 `○`（灰色，未启用）；主开关关闭时全部显示灰点，悬停提示原因。映射：人员评级=`autoTierTag`；分组标记=`groupColonistBarByRole || autoMarkPawn`；工作自动=`autoWorkEnabled`；自动携带=`autoCarryEnabled || autoDrugPolicyEnabled`；自动装备=`autoEquipEnabled`；通用调试=`enabled`。
+- **依赖开关灰显**：父开关关闭时，从属控件保持可见并显示已保存值，但灰显不可点，悬停提示「需先开启『父开关名』」。自动装备页依赖 `autoEquipEnabled`（除启用开关与立即装备）与 `autoEquipArmor`（双档案、裸体例外、评分预设、护甲耐久/距离）；自动携带页依赖 `autoCarryEnabled`（周期、立即执行、恢复默认、食物、成瘾品数量、血清开关与数量），用药方案开关与「立即分配用药」只依赖 `autoDrugPolicyEnabled`；配偶豁免档位保持条件显示。
+- **延迟执行**：所有「立即…」按钮及勾选即时触发的重动作（高价值标记开关/扫描范围、自动装备启用）只入队 `UiActionQueue`，由 `AutoExecutor.TryTick` 在每 tick 逻辑路径消费一个并按固定顺序分派（评级 → 工作 → 标记 → 携带 → 装备 → 用药），避免 OnGUI 期间全图扫描/派发 Job。
+- **控件一致性**：整数与秒数滑条右侧提供 `−`/`+` 精调按钮（整数步长 1，秒步长 10 秒，到达上下限时对应按钮禁用）；「立即装备」结果消息附带 `EquipAllocator.LastDetails` 前 3 条明细，超出显示「…等 N 条」。
 
 ## 设计思路
 
@@ -343,7 +349,8 @@ Passion 量化：None=0, Minor=1, Major=2。
 - **按地图战斗阻塞（`CombatGate`）**：`SweepWorldSignals` 把存在玩家侧战斗信号的地图写入 `CombatGate`；`WorkAllocator`（跳过被阻塞地图的 Pawn，无地图 Pawn 照常）、`CarryAllocator`（收集时跳过被阻塞地图 Colonist）、`EquipAllocator`（不收集被阻塞地图的装备候选、跳过被阻塞地图 Pawn）只读 `CombatGate.IsBlocked(map)`；`TriggerWorkNow` / `TriggerCarryNow` / `TriggerEquipNow` 统一先刷新信号，全部地图被阻塞才弹跳过消息并拒绝。换档/读档时随 `AutoExecutor.ResetRuntimeState()` 清空阻塞集合
 - **全人类单位数量变化检测**：合并扫描产出的可管理人类like 计数（含殖民者/奴隶/囚犯/敌对/中立/盟友/野生）变化时，若 `autoMarkPawn` 开启则立即调用 `ExecuteMark(resetTracking=false)` 扫描新增高价值目标，有新发现时弹消息
 - **首次初始化守卫**：`work.lastTick`/`lastTierTick` < 0 时设为当前 tick 不触发，避免存档加载误触发；work/equip/carry 的起点按 `SchedulerRules.StaggerOffsetTicks` 错位（偏移后 clamp ≥0，首跑仍不早于各自完整周期），降低周期公倍数 tick 多阶段同时到期概率
-- **换档/读档重置**：读档、开新局（`Current.Game` 变为新实例）或 tick 回退时，由 `RuntimeState.EnsureCurrentSession()` 在 `TryTick` 第一行统一复位各模块的运行时静态状态（各阶段计时器与殖民者/人类计数、战斗阻塞集合与敌对标志、高价值通知去重、装备档案与冷却、携带/评级/图标/伤痕缓存、温度滞回状态、用药政策引用、排序角色缓存），避免上一局状态带入下一局；主开关关闭时同样执行，不改存档与设置
+- **换档/读档重置**：读档、开新局（`Current.Game` 变为新实例）或 tick 回退时，由 `RuntimeState.EnsureCurrentSession()` 在 `TryTick` 第一行统一复位各模块的运行时静态状态（各阶段计时器与殖民者/人类计数、战斗阻塞集合与敌对标志、UI 延迟动作队列、高价值通知去重、装备档案与冷却、携带/评级/图标/伤痕缓存、温度滞回状态、用药政策引用、排序角色缓存），避免上一局状态带入下一局；主开关关闭时同样执行，不改存档与设置
+- **UI 延迟动作消费**：`TryTick` 在会话重置之后、主开关提前返回之前，每 tick 最多从 `UiActionQueue` 取出一个重动作并分派到对应 `Trigger*Now()`（固定顺序 评级 → 工作 → 标记 → 携带 → 装备 → 用药；重复点击去重；主开关关闭时手动触发仍可执行）
 - **错误隔离**：工作、评级、标记、携带、装备各自独立 try-catch + `Log.ErrorOnce`，salt 独立（Work=0xA200 / Tier=0xA300 / Mark=0xA500 / Carry=0xA400 / Equip=0xA700）
 - **自动周期路径不弹消息框**（避免刷屏），仅走 `AEDebug.Log`；手动触发路径弹 `Messages.Message` 给玩家反馈
 
@@ -755,6 +762,7 @@ Source/AutoEverything/
 │   ├── CombatSignalRules.cs               # 玩家侧战斗信号判定纯逻辑（狩猎不算战斗，可单测）
 │   ├── SchedulerRules.cs                  # 调度到期/首次错峰偏移/重阶段选择纯逻辑（可单测）
 │   ├── CombatGate.cs                      # 按地图战斗阻塞集合（AutoExecutor 写入，分配器只读）
+│   ├── UiActionQueue.cs                   # UI 延迟重动作位标队列（入队去重、固定顺序出队，可单测）
 │   ├── TierTagHelper.cs                   # 评级前缀剥离工具
 │   ├── TraitDefCache.cs                   # TraitDef 查询缓存
 │   ├── PassionHelper.cs                   # VSE 兼容 passion tier 映射
@@ -790,7 +798,15 @@ Source/AutoEverything/
 │   ├── ApparelSelector.cs                 # 着装政策筛选、冲突件收集、意识形态/头衔要求保护
 │   └── EquipAllocator.cs                  # 装备分配器（扫描/Reserve/派发 Job/双档案状态机）
 └── UI/                                    # → namespace AutoEverything.UI
-    └── MainTabWindow_AutoEverything.cs    # 底部【自动】配置窗口（人员/工作/高价值/携带/装备/通用）
+    ├── MainTabWindow_AutoEverything.cs          # 底部【自动】配置窗口入口/标签栏/生命周期/共享绘制工具
+    ├── MainTabWindow_AutoEverything.Rating.cs   # 人员评级页
+    ├── MainTabWindow_AutoEverything.Person.cs   # 分组标记页（角色分组 + 头像标识规则 + 高价值标记）
+    ├── MainTabWindow_AutoEverything.Work.cs     # 工作自动页
+    ├── MainTabWindow_AutoEverything.Carry.cs    # 自动携带页（含用药方案配置块）
+    ├── MainTabWindow_AutoEverything.Equip.cs    # 自动装备页
+    ├── MainTabWindow_AutoEverything.General.cs  # 通用调试页
+    ├── UiScope.cs                               # UiScope / SectionScope 作用域封装（统一状态恢复与卡片绘制）
+    └── ConfigTabLayout.cs                       # ConfigTab 枚举 / 标签启用圆点规则 / 滚动与卡片几何纯逻辑
 ```
 
 **模块职责说明：**
@@ -958,7 +974,7 @@ RimWorld 运行时依赖 `Pawn`/`Map`/`Faction` 等游戏内对象，难以脱�
 3. `*Core` 标记 `internal`，通过 `InternalsVisibleTo` 暴露给测试程序集
 4. 性能敏感路径（如 `ScanAndMark`）保留内联实现，`*Core` 仅供测试，避免额外遍历分配
 
-当前覆盖：196 个用例（含 `ApplySkillFloorCoreTests` 30 / `EvaluateAutoTierCoreTests` 38 / `PawnMarkerTests` 69 / `TierTagHelperTests` 35 / `RoleDetectorTests` 16 / `RoleOrderTests` 8）。
+当前覆盖：1106 个用例（含 `UiActionQueueTests` 29 / `TabStatusRulesTests` 24 / `ConfigTabLayoutTests` 26 等）。
 
 ## 文档同步检查清单
 

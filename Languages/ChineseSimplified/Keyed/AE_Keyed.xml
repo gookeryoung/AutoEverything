@@ -137,6 +137,13 @@
   <!-- AutoCarry 自动携带 -->
   <AE_AutoCarry_Result>已为 {0} 个殖民者派发携带物品任务</AE_AutoCarry_Result>
   <AE_AutoEquip_Result>已为 {0} 个殖民者派发装备任务</AE_AutoEquip_Result>
+  <AE_AutoEquip_ResultDetails>已为 {0} 个殖民者派发装备任务：
+{1}</AE_AutoEquip_ResultDetails>
+  <AE_AutoEquip_ResultDetailsMore>…等 {0} 条</AE_AutoEquip_ResultDetailsMore>
+  <AE_TT_RequiresParentOn>需先开启「{0}」</AE_TT_RequiresParentOn>
+  <AE_TT_TabStatusOn>「{0}」内有已启用的自动模块</AE_TT_TabStatusOn>
+  <AE_TT_TabStatusOff>「{0}」内自动模块均未启用</AE_TT_TabStatusOff>
+  <AE_TT_TabStatusMasterOff>主开关已关闭，全部自动模块暂停</AE_TT_TabStatusMasterOff>
   <AE_AutoEquip_SkippedInCombat>当前处于战斗状态，已跳过自动装备</AE_AutoEquip_SkippedInCombat>
   <AE_AutoCarry_SkippedInCombat>战斗中暂停自动携带，待战斗结束后再试</AE_AutoCarry_SkippedInCombat>
   <AE_TT_AutoCarry>勾选后按下方逐项配置为殖民者补充食物、药品与强化血清，数量为 0 表示不携带。

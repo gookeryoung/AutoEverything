@@ -67,25 +67,31 @@ namespace AutoEverything.Tests
             }
 
             // ── 标签切换检测 ──
-            CheckBool(ConfigTabLayout.ShouldResetScroll((int)Tab.None, (int)Tab.Person), true,
+            CheckBool(ConfigTabLayout.ShouldResetScroll((int)ConfigTab.None, (int)ConfigTab.Person), true,
                 "首次打开（缓存为 None）需复位", ref failures, ref total);
-            CheckBool(ConfigTabLayout.ShouldResetScroll((int)Tab.Person, (int)Tab.Work), true,
+            CheckBool(ConfigTabLayout.ShouldResetScroll((int)ConfigTab.Person, (int)ConfigTab.Work), true,
                 "切到其他标签需复位", ref failures, ref total);
-            CheckBool(ConfigTabLayout.ShouldResetScroll((int)Tab.Work, (int)Tab.Person), true,
+            CheckBool(ConfigTabLayout.ShouldResetScroll((int)ConfigTab.Work, (int)ConfigTab.Person), true,
                 "切回人员自动需复位", ref failures, ref total);
-            CheckBool(ConfigTabLayout.ShouldResetScroll((int)Tab.Person, (int)Tab.Person), false,
+            CheckBool(ConfigTabLayout.ShouldResetScroll((int)ConfigTab.Person, (int)ConfigTab.Person), false,
                 "同一标签不重复复位", ref failures, ref total);
+
+            // ── Section 卡片外框几何 ──
+            float bx, by, bw, bh;
+            ConfigTabLayout.ComputeSectionBorder(12f, 40f, 800f, 140f, out bx, out by, out bw, out bh);
+            CheckFloat(bx, 12f, "Section 边框左边界", ref failures, ref total);
+            CheckFloat(by, 40f, "Section 边框上边界", ref failures, ref total);
+            CheckFloat(bw, 800f, "Section 边框宽度", ref failures, ref total);
+            CheckFloat(bh, 100f, "Section 边框高度 = 结束高度 - 起始高度", ref failures, ref total);
+            ConfigTabLayout.ComputeSectionBorder(12f, 140f, 800f, 100f, out bx, out by, out bw, out bh);
+            CheckFloat(bh, 0f, "Section 结束时高度小于起始高度安全兜底为 0", ref failures, ref total);
+            CheckFloat(ConfigTabLayout.ComputeSectionInnerWidth(800f, 10f), 780f,
+                "Section 内容列宽 = 整幅宽度 - 两侧缩进", ref failures, ref total);
+            CheckFloat(ConfigTabLayout.ComputeSectionInnerWidth(12f, 10f), 0f,
+                "Section 内容列宽极窄时安全兜底为 0", ref failures, ref total);
 
             Console.WriteLine($"[ConfigTabLayoutTests] 累计 {total - failures}/{total} passed");
             return failures;
-        }
-
-        // 与 MainTabWindow_AutoEverything.ConfigTab 取值一致的标签标识（测试不加载窗口类型）
-        private enum Tab
-        {
-            None = -1,
-            Person = 0,
-            Work = 1
         }
 
         private static void CheckFloat(float actual, float expected, string label,

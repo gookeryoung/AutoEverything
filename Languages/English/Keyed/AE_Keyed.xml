@@ -136,6 +136,13 @@ Does not modify any object name, pure frontend drawing, safe and reversible, no 
   <!-- AutoCarry -->
   <AE_AutoCarry_Result>Dispatched carry jobs for {0} colonists</AE_AutoCarry_Result>
   <AE_AutoEquip_Result>Dispatched equip jobs for {0} colonists</AE_AutoEquip_Result>
+  <AE_AutoEquip_ResultDetails>Dispatched equip jobs for {0} colonists:
+{1}</AE_AutoEquip_ResultDetails>
+  <AE_AutoEquip_ResultDetailsMore>… {0} entries total</AE_AutoEquip_ResultDetailsMore>
+  <AE_TT_RequiresParentOn>Requires "{0}" to be enabled first</AE_TT_RequiresParentOn>
+  <AE_TT_TabStatusOn>"{0}" has an active automation module</AE_TT_TabStatusOn>
+  <AE_TT_TabStatusOff>"{0}" has no active automation module</AE_TT_TabStatusOff>
+  <AE_TT_TabStatusMasterOff>Master switch is off; all automation modules are paused</AE_TT_TabStatusMasterOff>
   <AE_AutoEquip_SkippedInCombat>Combat detected, auto equip skipped</AE_AutoEquip_SkippedInCombat>
   <AE_AutoCarry_SkippedInCombat>Auto carry paused during combat, retry after combat ends</AE_AutoCarry_SkippedInCombat>
   <AE_TT_AutoCarry>When checked, colonists auto-carry food, drugs and enhancement serums per the per-item settings below; 0 means do not carry.

@@ -59,6 +59,8 @@ namespace AutoEverything.Tests
                 failures += SettingsFlushRulesTests.RunAll();
                 failures += CombatSignalRulesTests.RunAll();
                 failures += SchedulerRulesTests.RunAll();
+                failures += UiActionQueueTests.RunAll();
+                failures += TabStatusRulesTests.RunAll();
 
                 if (failures == 0)
                 {

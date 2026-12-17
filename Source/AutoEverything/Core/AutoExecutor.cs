@@ -146,6 +146,7 @@ namespace AutoEverything.Core
             lastAllHumanlikeCount = -1;
             CombatGate.Clear();
             anyHostileSpawned = false;
+            UiActionQueue.Clear();
             allMarkedBuffer.Clear();
             newlyMarkedBuffer.Clear();
         }
@@ -159,6 +160,10 @@ namespace AutoEverything.Core
             // 会话切换检测/重置必须早于主开关提前返回与 60 tick 门控：
             // 换档后旧局的计时器/计数/缓存不能带入新局，且主开关关闭时同样需要复位
             RuntimeState.EnsureCurrentSession();
+
+            // 消费 UI 延迟动作（每 tick 最多一个，固定顺序 Tier→Work→Mark→Carry→Equip→DrugPolicy）：
+            // 必须在主开关提前返回之前执行，与既有手动触发不受主开关限制的行为保持一致
+            ConsumeDeferredUiAction();
 
             // 主开关（底部【自动】面板）：关闭时所有自动阶段静默跳过
             if (!AESettings.enabled) return;
@@ -302,6 +307,37 @@ namespace AutoEverything.Core
             // 设计意图：评级变化时立即重分配政策，让殖民者尽快获得对应评级药品配置
             if (drugPolicy.pending || tick - drugPolicy.lastTick >= DrugPolicyInterval)
                 ExecuteDrugPolicy(tick, showMessage: false);
+        }
+
+        /// <summary>
+        /// 消费一个 UI 延迟动作并分发到对应手动触发入口（由 <see cref="TryTick"/> 每 tick 调用一次）。
+        /// 队列为空时直接返回；TryDequeue 已保证固定优先级与去重。
+        /// </summary>
+        private static void ConsumeDeferredUiAction()
+        {
+            UiAutoAction action;
+            if (!UiActionQueue.TryDequeue(out action)) return;
+            switch (action)
+            {
+                case UiAutoAction.Tier:
+                    TriggerTierNow();
+                    break;
+                case UiAutoAction.Work:
+                    TriggerWorkNow();
+                    break;
+                case UiAutoAction.Mark:
+                    TriggerMarkNow();
+                    break;
+                case UiAutoAction.Carry:
+                    TriggerCarryNow();
+                    break;
+                case UiAutoAction.Equip:
+                    TriggerEquipNow();
+                    break;
+                case UiAutoAction.DrugPolicy:
+                    TriggerDrugPolicyNow();
+                    break;
+            }
         }
 
         /// <summary>
@@ -492,18 +528,27 @@ namespace AutoEverything.Core
                 AEDebug.Log(() => $"[AutoExecutor] 自动装备: {n} 个殖民者 (tick={tick})");
                 if (showMessage)
                 {
-                    // 手动触发时逐条输出具体变更，便于玩家确认谁换了什么
+                    // 手动触发时逐条输出具体变更，便于玩家确认谁换了什么；
+                    // 消息框只附带前 3 条摘要（超出提示总条数），避免超长刷屏（S1 UI 交互）
                     IReadOnlyList<string> details = EquipAllocator.LastDetails;
                     if (details.Count == 0)
                     {
                         Log.Message("[AutoEverything] 立即装备：本轮无变更");
+                        Messages.Message("AE_AutoEquip_Result".Translate(n), MessageTypeDefOf.TaskCompletion);
                     }
                     else
                     {
                         for (int i = 0; i < details.Count; i++)
                             Log.Message("[AutoEverything] 立即装备：" + details[i]);
+                        int shown = Math.Min(3, details.Count);
+                        string preview = details[0];
+                        for (int i = 1; i < shown; i++)
+                            preview += "\n" + details[i];
+                        if (details.Count > shown)
+                            preview += "\n" + "AE_AutoEquip_ResultDetailsMore".Translate(details.Count);
+                        Messages.Message("AE_AutoEquip_ResultDetails".Translate(n, preview),
+                            MessageTypeDefOf.TaskCompletion);
                     }
-                    Messages.Message("AE_AutoEquip_Result".Translate(n), MessageTypeDefOf.TaskCompletion);
                 }
             }
             catch (Exception ex)
