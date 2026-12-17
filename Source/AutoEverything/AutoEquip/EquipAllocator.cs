@@ -466,13 +466,22 @@ namespace AutoEverything.AutoEquip
                 ApparelSetInput candidateSet = ApparelScorer.BuildSet(pawn, candidate, ConflictBuffer, profile);
                 candidateSet.ConflictDropCount = ConflictBuffer.Count;
 
-                // 低于耐久下限的候选只在"从更差换到更好"时放行，避免穿破布，也避免紧急情况无衣可换。
-                if (candidateSet.Durability < durabilityFloor
-                    && candidateSet.Durability <= currentSet.Durability) continue;
+                // 耐久下限只看候选件自身（不能拿整套最低耐久判断，否则一件低耐久旧衣会挡住所有其他部位的升级）；
+                // 低于下限的候选只在"从更差换到更好"时放行，避免穿破布，也避免紧急情况无衣可换。
+                float worstReplacedDurability = 1f;
+                for (int d = 0; d < ConflictBuffer.Count; d++)
+                {
+                    float dropDurability = ApparelScorer.GetDurability(ConflictBuffer[d]);
+                    if (dropDurability < worstReplacedDurability) worstReplacedDurability = dropDurability;
+                }
+                float candidateDurability = ApparelScorer.GetDurability(candidate);
+                bool emergency;
+                if (!EquipPolicy.PassesApparelDurabilityFloor(candidateDurability, currentSet.Durability,
+                        candidateSet.Durability, worstReplacedDurability, ConflictBuffer.Count > 0,
+                        durabilityFloor, out emergency))
+                    continue;
 
                 float candidateScore = ApparelScoreCore.Evaluate(candidateSet, weights, role);
-                bool emergency = currentSet.Durability < durabilityFloor
-                    && candidateSet.Durability > currentSet.Durability;
                 int minImprovement = profile == ApparelProfile.Combat
                     ? CombatSwapMinImprovementPct
                     : AESettings.equipMinImprovementPct;

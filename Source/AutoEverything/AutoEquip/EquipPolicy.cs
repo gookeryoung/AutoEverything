@@ -105,6 +105,23 @@ namespace AutoEverything.AutoEquip
         }
 
         /// <summary>
+        /// 服装耐久下限判定（纯逻辑）：
+        /// - 候选件自身耐久达到下限：放行（其余部位的升级不受某件低耐久旧衣拖累）；
+        /// - 候选件低于下限：仅当它替换掉了耐久更差的旧件（从更差换到更好）才放行，避免主动穿破布；
+        /// - 当前整套最差耐久低于下限且本次换装提升了整套最差耐久时，<paramref name="emergency"/> 为 true，
+        ///   允许跳过评分提升阈值完成紧急替换。
+        /// </summary>
+        public static bool PassesApparelDurabilityFloor(float candidateDurability, float currentSetDurability,
+            float candidateSetDurability, float worstReplacedDurability, bool replacesAny, float floor,
+            out bool emergency)
+        {
+            emergency = currentSetDurability < floor && candidateSetDurability > currentSetDurability;
+            if (candidateDurability >= floor) return true;
+            if (emergency) return true;
+            return replacesAny && candidateDurability > worstReplacedDurability;
+        }
+
+        /// <summary>
         /// 任务临时成员（难民/逃兵等 quest lodger）是否跳过自动装备。
         /// 他们离开殖民地时会带走身上的装备，因此默认不允许；
         /// 玩家显式开启后才与正式殖民者同样处理。
