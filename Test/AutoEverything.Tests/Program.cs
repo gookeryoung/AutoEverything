@@ -61,6 +61,7 @@ namespace AutoEverything.Tests
                 failures += SchedulerRulesTests.RunAll();
                 failures += UiActionQueueTests.RunAll();
                 failures += TabStatusRulesTests.RunAll();
+                failures += CustomTierRulesTests.RunAll();
 
                 if (failures == 0)
                 {

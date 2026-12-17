@@ -1,6 +1,6 @@
 # ADR 0003: 自定义评级主键迁移与管理入口
 
-Status: Proposed（待评审）
+Status: Accepted
 Date: 2026-12-17
 Related: `Source/AutoEverything/Core/AESettings.cs`、`RoleEvaluation/CombatEvaluator.cs`、`Core/AEDebug.cs`、`UI/MainTabWindow_AutoEverything.cs`
 需求卡片: `.trae/specs/custom-tier-id-migration/spec.md`（需求原文与约束编号的唯一副本）
