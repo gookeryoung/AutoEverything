@@ -36,6 +36,9 @@
 - 高价值扫描范围改为互斥二选一："仅扫描非玩家阵营"勾选时只扫描敌对/中立/野生等非玩家单位，取消勾选后只扫描玩家阵营（殖民者/奴隶/囚犯）；切换该选项会立即重扫描刷新消息列表
 
 ### 修复
+- 修复特化武器识别在原版环境下完全失效的问题：`WeaponClassifier` 原先只累加 `WeaponTraitDef.marketValueOffset` 且只认 `statOffsets/statFactors`，而 Odyssey 独特特性的价格写在 `statOffsets` 的 `MarketValue` 上（`marketValueOffset` 恒为 0）、Royalty 人格特性主要用 `equippedStatOffsets`/`equippedHediffs`/想法/Worker 等字段，导致所有原版独特/人格武器都被判为普通武器；现特性价格同时读取 `marketValueOffset` 与 `statOffsets.MarketValue`，并用纯逻辑 `WeaponTraitPolicy` 归类非装饰特性，只要存在战斗特性即为特化武器（纯装饰特性镶金/镶玉/丑陋仍排除）
+- 修复主武器/副武器候选未过滤「战斗评分为 0 的一般武器」的问题（如无弹道或零伤害的异常 Def 会因科技等级更高被选中）；现主武器、副武器与换装判断统一走 `EquipPolicy.IsViableWeapon`
+- 自动装备仅在护甲子开关开启时才计算服装档案，避免无谓推进温度情境状态机
 - 修复战斗档案每轮换装预算按 Wear Job 次数计数的问题：三件套护甲穿到第 3 件就会用尽预算、剩余件被跳过且无法补齐；现改为 `EquipPolicy.CountsAsCombatSwitch` / `CanUseCombatProfile` 按「切入战斗档案」计数，同一战斗档案内多件逐件补齐不重复消耗预算
 - 修复自动装备把特化武器也套用「最低品质」门槛的问题：独特/人格武器没有品质组件会按 Normal 计，玩家调高最低品质后会被全部筛掉，与 Tooltip「特化武器不受此限制」矛盾；现改为 `EquipPolicy.PassesQualityFloor`（特化豁免，一般武器与服装按门槛过滤）
 - 修复自动装备未跳过仪式/聚会/商队组建与冥想/死眠/实体研究等受保护活动的问题：`TryTakeOrderedJob` 会打断这些长任务，现统一复用 `PawnJobGuard.IsInRitualOrGathering` / `IsDoingProtectedActivity`（与自动携带口径一致）

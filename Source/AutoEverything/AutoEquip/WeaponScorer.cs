@@ -20,10 +20,12 @@ namespace AutoEverything.AutoEquip
             input.QualityRank = GetQualityRank(weapon);
             input.TechRank = (int)weapon.def.techLevel;
 
-            // 只统计战斗特性价值：纯装饰特性（镶金/镶玉）不构成特化优势；
-            // 装饰特性价值为 0 时降级为普通武器，与普通武器一起按科技等级+战斗评分比较
-            input.TraitValue = WeaponClassifier.GetCombatTraitValue(weapon);
-            input.IsSpecial = input.TraitValue > 0f;
+            // 只统计非装饰特性；战斗特性价值 = 特性价格总和（Royalty marketValueOffset + Odyssey MarketValue 偏移）。
+            // IsSpecial 取决于是否存在真实战斗特性，而不是价格总和是否为正：
+            // 价格总和为 0 或负数的战斗特性武器（如带缺陷特性）仍是特化武器。
+            bool hasCombatTrait;
+            input.TraitValue = WeaponClassifier.GetCombatTraitValue(weapon, out hasCombatTrait);
+            input.IsSpecial = hasCombatTrait;
             input.CombatScore = ComputeCombatScore(weapon, role, kind);
             return input;
         }

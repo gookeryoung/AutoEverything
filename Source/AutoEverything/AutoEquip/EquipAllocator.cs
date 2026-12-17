@@ -302,15 +302,14 @@ namespace AutoEverything.AutoEquip
 
             RoleGroup role = RoleDetector.DetectRoleGroup(pawn);
             EquipRoleRule rule = AESettings.GetEquipRoleRule((int)role);
-            ApparelProfile profile = GetApparelProfile(pawn);
 
             // 袭击换装窗口：只处理服装，不换武器（避免临战跑去捡枪）
             if (apparelOnly) return TryWearApparel(pawn, role, ApparelProfile.Combat);
 
             // 1. 主武器
             if (TryEquipPrimaryWeapon(pawn, role, rule)) return true;
-            // 2. 服装（护甲按整套评分）
-            if (TryWearApparel(pawn, role, profile)) return true;
+            // 2. 服装（护甲按整套评分）：仅在子开关开启时才算档案，避免无谓推进情境状态机
+            if (AESettings.autoEquipArmor && TryWearApparel(pawn, role, GetApparelProfile(pawn))) return true;
             // 3. 远程副武器
             if (TryTakeSidearm(pawn, rule, role)) return true;
             // 4. 投掷物
@@ -374,6 +373,8 @@ namespace AutoEverything.AutoEquip
                 // 若按一般武器门槛过滤，玩家调高最低品质后会把特化武器全部筛掉
                 if (!EquipPolicy.PassesQualityFloor(score.IsSpecial, score.QualityRank,
                         (int)AESettings.equipMinQuality)) continue;
+                // 一般武器战斗评分为 0（无弹道/无伤害的异常 Def）不参与候选，避免选到无效武器
+                if (!EquipPolicy.IsViableWeapon(score.IsSpecial, score.CombatScore)) continue;
                 if (best == null || EquipPolicy.CompareWeapon(score, bestScore) < 0)
                 {
                     best = candidate;
@@ -563,6 +564,8 @@ namespace AutoEverything.AutoEquip
                 WeaponScoreInput score = WeaponScorer.Build(candidate, pawn, role, WeaponKind.Ranged);
                 if (!EquipPolicy.PassesQualityFloor(score.IsSpecial, score.QualityRank,
                         (int)AESettings.equipMinQuality)) continue;
+                // 一般武器战斗评分为 0（无弹道/无伤害的异常 Def）不参与候选，避免选到无效武器
+                if (!EquipPolicy.IsViableWeapon(score.IsSpecial, score.CombatScore)) continue;
                 if (best == null || EquipPolicy.CompareWeapon(score, bestScore) < 0)
                 {
                     best = candidate;

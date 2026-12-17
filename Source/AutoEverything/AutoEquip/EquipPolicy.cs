@@ -17,6 +17,41 @@ namespace AutoEverything.AutoEquip
     }
 
     /// <summary>
+    /// 武器特性信号（纯数据）：由运行时从 WeaponTraitDef 字段折算，便于单测。
+    /// </summary>
+    public struct WeaponTraitSignals
+    {
+        /// <summary>statOffsets/statFactors 中存在 MarketValue/Beauty 之外的属性修正。</summary>
+        public bool HasNonCosmeticStatModifier;
+        /// <summary>存在非属性类玩法效果：装备偏移/状态/想法/技能/伤害覆盖/连发修正/自定义 Worker 等。</summary>
+        public bool HasGameplayEffect;
+        /// <summary>特性价格：WeaponTraitDef.marketValueOffset + statOffsets 中的 MarketValue 偏移。</summary>
+        public float Value;
+    }
+
+    /// <summary>
+    /// 武器特性归类（纯逻辑）：
+    /// - 纯装饰特性（只有美观/市价影响，如镶金/镶玉/丑陋）不计入特化判断与价格排序；
+    /// - 带非装饰属性修正或玩法效果的特性均算战斗特性，覆盖 Odyssey 独特特性
+    ///   （statOffsets/statFactors、damageDefOverride、extraDamages、burst 修正、abilityProps 等）
+    ///   与 Royalty 人格特性（equippedStatOffsets、equippedHediffs、bondedHediffs、想法、自定义 Worker 等）。
+    /// </summary>
+    public static class WeaponTraitPolicy
+    {
+        public static bool IsCombatTrait(WeaponTraitSignals signals)
+        {
+            return signals.HasNonCosmeticStatModifier || signals.HasGameplayEffect;
+        }
+
+        public static void Accumulate(WeaponTraitSignals signals, ref float traitValue, ref bool hasCombatTrait)
+        {
+            if (!IsCombatTrait(signals)) return;
+            hasCombatTrait = true;
+            traitValue += signals.Value;
+        }
+    }
+
+    /// <summary>
     /// 装备优先级比较器（纯函数）。
     ///
     /// 用户明确要求：
@@ -69,7 +104,7 @@ namespace AutoEverything.AutoEquip
         public static bool ShouldSwapWeapon(WeaponScoreInput current, WeaponScoreInput candidate,
             float minImprovementPct)
         {
-            if (candidate.CombatScore <= 0f && !candidate.IsSpecial) return false;
+            if (!IsViableWeapon(candidate.IsSpecial, candidate.CombatScore)) return false;
 
             if (candidate.IsSpecial != current.IsSpecial)
                 return candidate.IsSpecial;
@@ -112,6 +147,15 @@ namespace AutoEverything.AutoEquip
         {
             if (isSpecialWeapon) return true;
             return qualityRank >= minQualityRank;
+        }
+
+        /// <summary>
+        /// 候选武器是否有效（纯逻辑）：一般武器战斗评分必须为正（避免选中无伤害/无弹道数据的异常武器），
+        /// 特化武器不受此限制。主武器与副武器候选筛选、换装判断共用同一口径。
+        /// </summary>
+        public static bool IsViableWeapon(bool isSpecial, float combatScore)
+        {
+            return isSpecial || combatScore > 0f;
         }
 
         /// <summary>

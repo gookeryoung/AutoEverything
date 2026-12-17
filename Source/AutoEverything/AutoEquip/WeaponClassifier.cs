@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using RimWorld;
+using UnityEngine;
 using Verse;
 
 namespace AutoEverything.AutoEquip
@@ -111,62 +112,118 @@ namespace AutoEverything.AutoEquip
         }
 
         /// <summary>
-        /// 读取“战斗特性”价值：只统计带战斗属性影响（statOffsets/statFactors/abilities）的特性。
-        /// 装饰特性（镶金/镶玉等纯美观与售价）不计入，
-        /// 避免高价但无战斗力的花架子武器被优先选择。
-        /// 覆盖 Odyssey 独特武器与 Royalty 人格武器两条实现链。
+        /// 读取特化武器特性信号：
+        /// - 战斗特性价值：累加每个非装饰特性的价格（Royalty 人格特性用 <c>marketValueOffset</c>，
+        ///   Odyssey 独特特性用 <c>statOffsets</c> 里的 <c>MarketValue</c> 偏移，两套定义都读取）；
+        /// - <paramref name="hasCombatTrait"/>：是否存在至少一个非装饰特性（决定是否算特化武器，
+        ///   不要求总价值为正——价格总和为 0 或负数的战斗特性武器仍是特化武器）。
+        /// 装饰特性（镶金/镶玉/丑陋等只改美观或市价）不计入，只带装饰特性的武器降级为普通武器。
         /// </summary>
-        public static float GetCombatTraitValue(ThingWithComps weapon)
+        public static float GetCombatTraitValue(ThingWithComps weapon, out bool hasCombatTrait)
         {
+            hasCombatTrait = false;
             if (weapon == null) return 0f;
 
             float value = 0f;
+            bool hasTrait = false;
             try
             {
                 if (ModsConfig.OdysseyActive)
                 {
                     CompUniqueWeapon unique = weapon.TryGetComp<CompUniqueWeapon>();
-                    if (unique != null) AccumulateCombatValue(unique.TraitsListForReading, ref value);
+                    if (unique != null) AccumulateCombatValue(unique.TraitsListForReading, ref value, ref hasTrait);
                 }
 
                 if (ModsConfig.RoyaltyActive)
                 {
                     CompBladelinkWeapon blade = weapon.TryGetComp<CompBladelinkWeapon>();
-                    if (blade != null) AccumulateCombatValue(blade.TraitsListForReading, ref value);
+                    if (blade != null) AccumulateCombatValue(blade.TraitsListForReading, ref value, ref hasTrait);
                 }
             }
             catch (Exception ex)
             {
                 Log.ErrorOnce("[AutoEverything] 武器特性读取失败: " + ex.Message,
                     (weapon.thingIDNumber ^ TraitErrorSalt));
+                hasCombatTrait = false;
                 return 0f;
             }
 
+            hasCombatTrait = hasTrait;
             return value;
         }
 
-        private static void AccumulateCombatValue(List<WeaponTraitDef> traits, ref float value)
+        private static void AccumulateCombatValue(List<WeaponTraitDef> traits, ref float value, ref bool hasCombatTrait)
         {
             if (traits == null) return;
             for (int i = 0; i < traits.Count; i++)
             {
                 WeaponTraitDef trait = traits[i];
-                if (trait == null || !IsCombatTrait(trait)) continue;
-                value += trait.marketValueOffset;
+                if (trait == null) continue;
+                WeaponTraitPolicy.Accumulate(ToSignals(trait), ref value, ref hasCombatTrait);
             }
         }
 
+        /// <summary>特性价格：marketValueOffset（Royalty）+ statOffsets 的 MarketValue 偏移（Odyssey）。</summary>
+        public static float GetTraitValue(WeaponTraitDef trait)
+        {
+            if (trait == null) return 0f;
+            float value = trait.marketValueOffset;
+            if (trait.statOffsets != null)
+                value += trait.statOffsets.GetStatOffsetFromList(StatDefOf.MarketValue);
+            return value;
+        }
+
         /// <summary>
-        /// 特性是否影响战斗：带属性加成/惩罚即算。
-        /// 纯装饰特性（无任何属性影响，仅改售价/美观）返回 false，
-        /// 因此镶金/镶玉类特性不构成“特化优先”的依据。
+        /// 把原版 WeaponTraitDef 折算成纯逻辑信号（字段口径覆盖 Odyssey 与 Royalty 两套特性定义）。
+        /// </summary>
+        private static WeaponTraitSignals ToSignals(WeaponTraitDef trait)
+        {
+            WeaponTraitSignals signals = new WeaponTraitSignals();
+            if (trait == null) return signals;
+
+            signals.Value = GetTraitValue(trait);
+            signals.HasNonCosmeticStatModifier =
+                HasNonCosmeticModifier(trait.statOffsets) || HasNonCosmeticModifier(trait.statFactors);
+            signals.HasGameplayEffect =
+                (trait.equippedStatOffsets != null && trait.equippedStatOffsets.Count > 0)
+                || (trait.equippedHediffs != null && trait.equippedHediffs.Count > 0)
+                || (trait.bondedHediffs != null && trait.bondedHediffs.Count > 0)
+                || trait.bondedThought != null
+                || trait.killThought != null
+                || trait.damageDefOverride != null
+                || (trait.extraDamages != null && trait.extraDamages.Count > 0)
+                || trait.abilityProps != null
+                || !Mathf.Approximately(trait.additionalStoppingPower, 0f)
+                || !Mathf.Approximately(trait.burstShotSpeedMultiplier, 1f)
+                || !Mathf.Approximately(trait.burstShotCountMultiplier, 1f)
+                || trait.ignoresAccuracyMaluses
+                || trait.neverBond
+                || (trait.workerClass != null && trait.workerClass != typeof(WeaponTraitWorker));
+            return signals;
+        }
+
+        private static bool HasNonCosmeticModifier(List<StatModifier> modifiers)
+        {
+            if (modifiers == null) return false;
+            for (int i = 0; i < modifiers.Count; i++)
+            {
+                StatModifier modifier = modifiers[i];
+                if (modifier == null || modifier.stat == null) continue;
+                if (modifier.stat == StatDefOf.MarketValue || modifier.stat == StatDefOf.Beauty) continue;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 特性是否算战斗特性（非纯装饰）：带非美观/市价属性修正或任何玩法效果即算。
+        /// 镶金/镶玉/丑陋等只影响 Beauty / MarketValue 的特性返回 false，
+        /// 不再把带 Beauty 的装饰特性误判为战斗特性。
         /// </summary>
         public static bool IsCombatTrait(WeaponTraitDef trait)
         {
             if (trait == null) return false;
-            if (trait.statOffsets != null && trait.statOffsets.Count > 0) return true;
-            if (trait.statFactors != null && trait.statFactors.Count > 0) return true;
-            return false;
+            return WeaponTraitPolicy.IsCombatTrait(ToSignals(trait));
         }
 
         /// <summary>
@@ -210,7 +267,7 @@ namespace AutoEverything.AutoEquip
                 if (sb.Length > 0) sb.Append('/');
                 sb.Append(string.IsNullOrEmpty(trait.label) ? trait.defName : trait.label);
                 if (IsCombatTrait(trait))
-                    sb.Append('(').Append(trait.marketValueOffset.ToString("+0.#;-0.#")).Append(')');
+                    sb.Append('(').Append(GetTraitValue(trait).ToString("+0.#;-0.#")).Append(')');
                 else
                     sb.Append("(装饰)");
             }

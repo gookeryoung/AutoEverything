@@ -515,13 +515,13 @@ RimWorld 药品政策系统每 tick 检查背包，实际数量超过"携带"列
 ### 选择优先级
 
 1. **特化武器 > 一般武器**
-   - 特化武器 = 带**战斗相关** `WeaponTraitDef` 特性的独特武器（Odyssey，`CompUniqueWeapon`）或人格武器（Royalty，`CompBladelinkWeapon`）。
-   - 只有带 `statOffsets` / `statFactors` 属性影响的特性才算战斗特性；镶金、镶玉等纯装饰特性不计入，只带装饰特性的武器**降级为普通武器**参与比较。
-2. **同为特化武器**：战斗特性价值高者优先（`Σ 战斗特性.marketValueOffset`，正数=好特性、负数=差特性），同分再比战斗评分。
+   - 特化武器 = 带**非装饰** `WeaponTraitDef` 特性的独特武器（Odyssey，`CompUniqueWeapon`）或人格武器（Royalty，`CompBladelinkWeapon`）。
+   - 纯装饰特性（只影响美观/市价，如镶金、镶玉、丑陋）不计入，只带装饰特性的武器**降级为普通武器**参与比较。战斗特性覆盖：`statOffsets`/`statFactors` 中除 Beauty/MarketValue 外的属性修正、`equippedStatOffsets`、`equippedHediffs`/`bondedHediffs`、`bondedThought`/`killThought`、`damageDefOverride`/`extraDamages`、`additionalStoppingPower`/连发修正/`ignoresAccuracyMaluses`、`abilityProps`、`neverBond` 与自定义 `workerClass`。
+2. **同为特化武器**：战斗特性价值高者优先（`Σ 特性价格`，其中 Royalty 人格特性读 `marketValueOffset`、Odyssey 独特特性读 `statOffsets` 里的 `MarketValue` 偏移；正数=好特性、负数=差特性），同分再比战斗评分。只要存在战斗特性即为特化武器（价值总和为 0 或负数也算），只带纯装饰特性才降级。
 3. **同为一般武器**：`TechLevel` 科技等级高者优先（例如有工业枪械时不会再选新石器短弓/匕首），同科技再比战斗评分，品质只作近似兜底。
 4. 同分兜底：`defName`，保证排序稳定不来回切换。
 
-换装判断与排序同口径：特化只允许升级、一般武器只在科技更高或同科技战斗评分达到「换装最小提升」时才换，科技更低时不会降级；已有装备/穿戴/取物 Job 的殖民者本轮跳过，不可达的候选不会派发 Job。「最低品质」只过滤一般武器与服装，特化武器（独特/人格武器）不受此限制。
+换装判断与排序同口径：特化只允许升级、一般武器只在科技更高或同科技战斗评分达到「换装最小提升」时才换，科技更低时不会降级；已有装备/穿戴/取物 Job 的殖民者本轮跳过，不可达的候选不会派发 Job；一般武器战斗评分为 0（无弹道/无伤害的异常 Def）不会进入主武器或副武器候选。「最低品质」只过滤一般武器与服装，特化武器（独特/人格武器）不受此限制。
 
 **市价不参与任何排序与换装判断**：翡翠/黄金等高价材质只抬高售价，不代表战斗力，因此不会被优先选中。投掷物按弹丸伤害与爆炸范围选择，同样不看市价。
 
