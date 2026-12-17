@@ -525,7 +525,7 @@ RimWorld 药品政策系统每 tick 检查背包，实际数量超过"携带"列
 
 **市价不参与任何排序与换装判断**：翡翠/黄金等高价材质只抬高售价，不代表战斗力，因此不会被优先选中。投掷物按弹丸伤害与爆炸范围选择，同样不看市价。
 
-特性好坏完全读取游戏数据，不维护人工好坏表，MOD 新增特性自动兼容。战斗评分按 `VerbProperties`/`StatDef` 计算并叠加角色权重（前排偏近战、射手偏远程），Combat Extended 等改数值的 MOD 也能生效。
+特性好坏完全读取游戏数据，不维护人工好坏表，MOD 新增特性自动兼容。战斗评分按原版最终属性计算并叠加角色权重（前排偏近战、射手偏远程）：远程命中读 `AccuracyTouch/Short/Medium/Long` 属性（已含品质与特性修正），伤害/穿甲直接采用 `GetDamageAmount(weapon)`/`GetArmorPenetration(weapon)` 最终值（不重复乘品质乘数），预热/射程乘 `RangedWeapon_WarmupMultiplier`/`RangedWeapon_RangeMultiplier`，连发数与连发间隔按独特武器特性修正；近战读 `MeleeWeapon_AverageDPS` 与 `MeleeWeapon_AverageArmorPenetration`，Combat Extended 等改数值的 MOD 也能生效。
 
 ### 角色白名单
 

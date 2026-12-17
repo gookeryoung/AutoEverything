@@ -83,10 +83,15 @@ namespace AutoEverything.AutoEquip
             try
             {
                 dps = weapon.GetStatValue(StatDefOf.MeleeWeapon_AverageDPS);
-
-                int toolCount = 0;
-                if (weapon.def.tools != null)
+                // 取属性最终值（含品质/材质/独特特性修正），不再手算原始 tool 平均值
+                StatDef meleeApStat = DefDatabase<StatDef>.GetNamed("MeleeWeapon_AverageArmorPenetration", false);
+                if (meleeApStat != null)
                 {
+                    ap = weapon.GetStatValue(meleeApStat);
+                }
+                else if (weapon.def.tools != null)
+                {
+                    int toolCount = 0;
                     for (int i = 0; i < weapon.def.tools.Count; i++)
                     {
                         Tool tool = weapon.def.tools[i];
@@ -94,8 +99,8 @@ namespace AutoEverything.AutoEquip
                         ap += tool.armorPenetration;
                         toolCount++;
                     }
+                    if (toolCount > 0) ap /= toolCount;
                 }
-                if (toolCount > 0) ap /= toolCount;
             }
             catch (Exception ex)
             {
@@ -117,15 +122,32 @@ namespace AutoEverything.AutoEquip
             float damage = 0f;
             float ap = 0f;
             float cooldown = 1f;
+            float warmupTime = Math.Max(0f, verb.warmupTime);
+            float range = Math.Max(0f, verb.range);
+            float accTouch = 0.5f;
+            float accShort = 0.5f;
+            float accMedium = 0.5f;
+            float accLong = 0.5f;
             try
             {
                 if (verb.defaultProjectile != null && verb.defaultProjectile.projectile != null)
                 {
+                    // GetDamageAmount(weapon) / GetArmorPenetration(weapon) 内部已乘
+                    // RangedWeapon_DamageMultiplier / RangedWeapon_ArmorPenetrationMultiplier（含品质与特性），
+                    // 不能再乘一次，否则高品质/增伤特性武器评分会被平方放大
                     damage = verb.defaultProjectile.projectile.GetDamageAmount(weapon, null);
                     ap = verb.defaultProjectile.projectile.GetArmorPenetration(weapon, null);
                 }
-                damage *= Math.Max(0f, weapon.GetStatValue(StatDefOf.RangedWeapon_DamageMultiplier));
                 cooldown = Math.Max(0.1f, weapon.GetStatValue(StatDefOf.RangedWeapon_Cooldown));
+                // 原版命中率定义在 statBases 的 Accuracy* 属性上（VerbProperties.accuracy* 默认恒为 1，且实战不用），
+                // 取属性最终值才能把品质（StatPart_Quality）与独特特性修正算进去
+                accTouch = weapon.GetStatValue(StatDefOf.AccuracyTouch);
+                accShort = weapon.GetStatValue(StatDefOf.AccuracyShort);
+                accMedium = weapon.GetStatValue(StatDefOf.AccuracyMedium);
+                accLong = weapon.GetStatValue(StatDefOf.AccuracyLong);
+                // 与 Verb_LaunchProjectile.WarmupTime / EffectiveRange 口径一致
+                warmupTime = Math.Max(0f, verb.warmupTime * weapon.GetStatValue(StatDefOf.RangedWeapon_WarmupMultiplier));
+                range = Math.Max(0f, verb.range * weapon.GetStatValue(StatDefOf.RangedWeapon_RangeMultiplier));
             }
             catch (Exception ex)
             {
@@ -133,25 +155,30 @@ namespace AutoEverything.AutoEquip
                     weapon.thingIDNumber ^ 0xA921);
             }
 
-            int burst = Math.Max(1, verb.burstShotCount);
-            float burstTime = (burst - 1) * Math.Max(0, verb.ticksBetweenBurstShots) / 60f;
-            float cycle = Math.Max(0.05f, verb.warmupTime + cooldown + burstTime);
-            float dps = damage * burst / cycle;
+            // 连发特性修正（Verb.BurstShotCount / TicksBetweenBurstShots 只读取 CompUniqueWeapon 的特性）
+            float burstCountMultiplier = 1f;
+            float burstSpeedMultiplier = 1f;
+            if (ModsConfig.OdysseyActive)
+            {
+                CompUniqueWeapon unique = weapon.TryGetComp<CompUniqueWeapon>();
+                if (unique != null && unique.TraitsListForReading != null)
+                {
+                    var traits = unique.TraitsListForReading;
+                    for (int i = 0; i < traits.Count; i++)
+                    {
+                        WeaponTraitDef trait = traits[i];
+                        if (trait == null) continue;
+                        burstCountMultiplier *= trait.burstShotCountMultiplier;
+                        burstSpeedMultiplier *= trait.burstShotSpeedMultiplier;
+                    }
+                }
+            }
+            EquipPolicy.AdjustBurst(verb.burstShotCount, verb.ticksBetweenBurstShots,
+                burstCountMultiplier, burstSpeedMultiplier, out int burst, out int ticksBetween);
 
-            float accuracy;
-            if (role == RoleGroup.Shooter)
-                accuracy = verb.accuracyTouch * 0.15f + verb.accuracyShort * 0.25f
-                    + verb.accuracyMedium * 0.3f + verb.accuracyLong * 0.3f;
-            else
-                accuracy = verb.accuracyTouch * 0.3f + verb.accuracyShort * 0.3f
-                    + verb.accuracyMedium * 0.25f + verb.accuracyLong * 0.15f;
-
-            float rangeFactor = 0.5f + Math.Min(verb.range, 50f) / 50f;
-            float score = dps * Math.Max(0.05f, accuracy) * rangeFactor + ap * 0.5f;
-
-            if (role == RoleGroup.Shooter) score *= 1.25f;
-            else if (role == RoleGroup.Front) score *= 0.5f;
-            return score;
+            return EquipPolicy.ComputeRangedScoreCore(damage, burst, ticksBetween, warmupTime, cooldown,
+                accTouch, accShort, accMedium, accLong, range, ap,
+                role == RoleGroup.Shooter, role == RoleGroup.Front);
         }
 
         private static VerbProperties FindRangedVerb(ThingDef def)

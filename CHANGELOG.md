@@ -36,6 +36,11 @@
 - 高价值扫描范围改为互斥二选一："仅扫描非玩家阵营"勾选时只扫描敌对/中立/野生等非玩家单位，取消勾选后只扫描玩家阵营（殖民者/奴隶/囚犯）；切换该选项会立即重扫描刷新消息列表
 
 ### 修复
+- 修复远程武器评分的多处口径错误：
+  - 命中率原读 `VerbProperties.accuracy*`（原版武器命中定义在 `statBases` 的 `AccuracyTouch/Short/Medium/Long` 属性上，该字段默认恒为 1 且实战不用），导致所有武器按 100% 命中计分；改读 `weapon.GetStatValue(Accuracy*)`，品质与独特特性的命中修正一并生效
+  - `GetDamageAmount(weapon)` 内部已乘 `RangedWeapon_DamageMultiplier`（含品质与特性），原实现又乘了一次导致高品质/增伤特性武器评分被平方放大；已移除重复乘算
+  - 计入 `RangedWeapon_WarmupMultiplier`、`RangedWeapon_RangeMultiplier` 与独特武器连发特性修正（`burstShotCountMultiplier`/`burstShotSpeedMultiplier`，对应 `Verb.BurstShotCount`/`TicksBetweenBurstShots` 口径），与 `Verb_LaunchProjectile` 实际战斗数值一致
+- 修复近战评分手算 `tool.armorPenetration` 原始平均值、忽略品质/材质/特性穿甲修正的问题，改用 `MeleeWeapon_AverageArmorPenetration` 属性最终值
 - 修复特化武器识别在原版环境下完全失效的问题：`WeaponClassifier` 原先只累加 `WeaponTraitDef.marketValueOffset` 且只认 `statOffsets/statFactors`，而 Odyssey 独特特性的价格写在 `statOffsets` 的 `MarketValue` 上（`marketValueOffset` 恒为 0）、Royalty 人格特性主要用 `equippedStatOffsets`/`equippedHediffs`/想法/Worker 等字段，导致所有原版独特/人格武器都被判为普通武器；现特性价格同时读取 `marketValueOffset` 与 `statOffsets.MarketValue`，并用纯逻辑 `WeaponTraitPolicy` 归类非装饰特性，只要存在战斗特性即为特化武器（纯装饰特性镶金/镶玉/丑陋仍排除）
 - 修复主武器/副武器候选未过滤「战斗评分为 0 的一般武器」的问题（如无弹道或零伤害的异常 Def 会因科技等级更高被选中）；现主武器、副武器与换装判断统一走 `EquipPolicy.IsViableWeapon`
 - 自动装备仅在护甲子开关开启时才计算服装档案，避免无谓推进温度情境状态机

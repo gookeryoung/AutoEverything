@@ -332,6 +332,7 @@ Disarming --(换回工作服完成)--> Peace
 7. （2026-12-17 修复）特化武器豁免最低品质门槛（`EquipPolicy.PassesQualityFloor`，与 UI Tooltip 一致）；单 Pawn 异常隔离补全；跳过仪式/聚会/商队组建与冥想/死眠/实体研究等受保护活动；清理重复候选过滤与未使用的 `ApparelScorer.EndRound`。
 8. （2026-12-17 修复）战斗档案换装预算口径明确为「每轮袭击切入战斗档案的次数」（`EquipPolicy.CountsAsCombatSwitch` / `CanUseCombatProfile`）：同一战斗档案内逐件补齐护甲/服装不重复消耗预算，已处于战斗档案时不受预算拦截（原实现按 Wear Job 次数计数，三件套穿到第 3 件即耗尽）。
 9. （2026-12-17 修复）特化武器识别口径：特性价格同时读取 `marketValueOffset`（Royalty 人格特性）与 `statOffsets.MarketValue`（Odyssey 独特特性），特性归类覆盖 `equippedStatOffsets`/`equippedHediffs`/想法/能力/伤害覆盖/连发修正/自定义 Worker 等字段（纯装饰特性仅 Beauty/MarketValue 时排除）；`IsSpecial` 改为「存在非装饰战斗特性」而非「价格总和 > 0」。同步补主/副武器候选的 `CombatScore <= 0` 一般武器过滤（`EquipPolicy.IsViableWeapon`）。
+10. （2026-12-17 修复）战斗评分读数口径对齐原版实战：远程命中改读 `Accuracy*` 属性最终值（原代码读 `VerbProperties.accuracy*` 恒为 1）、`GetDamageAmount(weapon)` 结果不再重复乘 `RangedWeapon_DamageMultiplier`、计入 `RangedWeapon_WarmupMultiplier`/`RangedWeapon_RangeMultiplier` 与独特武器连发特性修正；近战穿甲改读 `MeleeWeapon_AverageArmorPenetration`。评分公式抽为 `EquipPolicy.AdjustBurst` / `ComputeRangedScoreCore` 纯函数并补单测。
 
 ## 10. 破坏性变更与存档迁移
 

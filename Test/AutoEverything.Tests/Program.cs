@@ -51,6 +51,7 @@ namespace AutoEverything.Tests
                 failures += CombatProfileBudgetTests.RunAll();
                 failures += WeaponTraitPolicyTests.RunAll();
                 failures += WeaponViabilityTests.RunAll();
+                failures += RangedScoreCoreTests.RunAll();
                 failures += GearContextCoreTests.RunAll();
                 failures += ConfigTabLayoutTests.RunAll();
                 failures += ScarMarkTests.RunAll();

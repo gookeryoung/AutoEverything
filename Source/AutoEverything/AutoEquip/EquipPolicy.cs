@@ -159,6 +159,49 @@ namespace AutoEverything.AutoEquip
         }
 
         /// <summary>
+        /// 连发特性修正（纯函数，对应原版 <c>Verb.BurstShotCount</c> / <c>TicksBetweenBurstShots</c> 口径）：
+        /// 连发数 = Ceil(基础连发 × 特性倍率之积)，连发间隔 = Round(基础间隔 ÷ 特性速度倍率之积)。
+        /// </summary>
+        public static void AdjustBurst(int baseBurstShotCount, int baseTicksBetweenBurstShots,
+            float burstCountMultiplier, float burstSpeedMultiplier,
+            out int burstShotCount, out int ticksBetweenBurstShots)
+        {
+            int baseBurst = Math.Max(1, baseBurstShotCount);
+            burstShotCount = Math.Max(1,
+                (int)Math.Ceiling(baseBurst * Math.Max(0f, burstCountMultiplier)));
+            ticksBetweenBurstShots = Math.Max(0,
+                (int)Math.Round(baseTicksBetweenBurstShots / Math.Max(0.01f, burstSpeedMultiplier)));
+        }
+
+        /// <summary>
+        /// 远程武器战斗评分核心公式（纯函数）：
+        /// damage / armorPenetration 取原版 <c>GetDamageAmount(weapon)</c> / <c>GetArmorPenetration(weapon)</c>
+        /// 的最终值（已含品质与特性乘数，不可重复相乘）；accuracy 取 <c>AccuracyTouch/Short/Medium/Long</c>
+        /// 属性最终值；warmupTime / range 已乘过武器对应乘数；burst / ticksBetween 已按连发特性修正。
+        /// </summary>
+        public static float ComputeRangedScoreCore(float damage, int burstShotCount, int ticksBetweenBurstShots,
+            float warmupTime, float cooldown, float accuracyTouch, float accuracyShort,
+            float accuracyMedium, float accuracyLong, float range, float armorPenetration,
+            bool shooterRole, bool frontRole)
+        {
+            float burstTime = (burstShotCount - 1) * Math.Max(0, ticksBetweenBurstShots) / 60f;
+            float cycle = Math.Max(0.05f, warmupTime + cooldown + burstTime);
+            float dps = damage * burstShotCount / cycle;
+
+            float accuracy = shooterRole
+                ? accuracyTouch * 0.15f + accuracyShort * 0.25f
+                    + accuracyMedium * 0.3f + accuracyLong * 0.3f
+                : accuracyTouch * 0.3f + accuracyShort * 0.3f
+                    + accuracyMedium * 0.25f + accuracyLong * 0.15f;
+            float rangeFactor = 0.5f + Math.Min(range, 50f) / 50f;
+            float score = dps * Math.Max(0.05f, accuracy) * rangeFactor + armorPenetration * 0.5f;
+
+            if (shooterRole) score *= 1.25f;
+            else if (frontRole) score *= 0.5f;
+            return score;
+        }
+
+        /// <summary>
         /// 服装耐久下限判定（纯逻辑）：
         /// - 候选件自身耐久达到下限：放行（其余部位的升级不受某件低耐久旧衣拖累）；
         /// - 候选件低于下限：仅当它替换掉了耐久更差的旧件（从更差换到更好）才放行，避免主动穿破布；
