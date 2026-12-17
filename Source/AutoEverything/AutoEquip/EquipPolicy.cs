@@ -105,6 +105,16 @@ namespace AutoEverything.AutoEquip
         }
 
         /// <summary>
+        /// 最低品质门槛（纯逻辑）：特化武器（带战斗相关特性的独特/人格武器）不受最低品质限制，
+        /// 否则无品质组件的特化武器按 Normal 计会被高门槛直接过滤掉；一般武器与服装按品质档位过滤。
+        /// </summary>
+        public static bool PassesQualityFloor(bool isSpecialWeapon, int qualityRank, int minQualityRank)
+        {
+            if (isSpecialWeapon) return true;
+            return qualityRank >= minQualityRank;
+        }
+
+        /// <summary>
         /// 服装耐久下限判定（纯逻辑）：
         /// - 候选件自身耐久达到下限：放行（其余部位的升级不受某件低耐久旧衣拖累）；
         /// - 候选件低于下限：仅当它替换掉了耐久更差的旧件（从更差换到更好）才放行，避免主动穿破布；

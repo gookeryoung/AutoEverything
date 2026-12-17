@@ -41,11 +41,6 @@ namespace AutoEverything.AutoEquip
             StatsCache.Clear();
         }
 
-        public static void EndRound()
-        {
-            StatsCache.Clear();
-        }
-
         public static int GetQualityRank(Apparel apparel)
         {
             if (apparel == null) return (int)QualityCategory.Normal;

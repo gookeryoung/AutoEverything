@@ -70,7 +70,16 @@ namespace AutoEverything.AutoEquip
                 {
                     Pawn pawn = PawnBuffer[i];
                     if (apparelOnly && !CanArmForCombat(pawn)) continue;
-                    if (TryEquipPawn(pawn, apparelOnly)) dispatched++;
+                    // 单 Pawn 异常隔离：一个殖民者出错不影响本轮其他殖民者
+                    try
+                    {
+                        if (TryEquipPawn(pawn, apparelOnly)) dispatched++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.ErrorOnce("[AutoEverything] 自动装备单 Pawn 处理失败(" + pawn.LabelShort + "): " + ex,
+                            EquipErrorId(pawn.thingIDNumber + 1));
+                    }
                 }
 
                 if (dispatched > 0 && AEDebug.IsActive)
@@ -160,7 +169,10 @@ namespace AutoEverything.AutoEquip
             if (pawn.Drafted || pawn.Downed || pawn.InMentalState) return true;
             if (pawn.DevelopmentalStage != DevelopmentalStage.Adult) return true;
             if (PawnJobGuard.ShouldSkipForMedical(pawn)) return true;
-            if (pawn.CurJob != null && pawn.CurJob.playerForced) return true;
+            // 仪式/聚会/商队组建：TryTakeOrderedJob 会中断当前 Job
+            if (PawnJobGuard.IsInRitualOrGathering(pawn)) return true;
+            // 睡眠/冥想/死眠/实体研究/玩家强制 Job：不打断
+            if (PawnJobGuard.IsDoingProtectedActivity(pawn)) return true;
             // 已有装备/穿戴/取物 Job 时不再派发：否则武器掉落触发的重算会反复打断同一个 Job，
             // 表现为殖民者来回跑动、重复装备。
             if (HasPendingGearJob(pawn)) return true;
@@ -293,7 +305,7 @@ namespace AutoEverything.AutoEquip
             // 2. 服装（护甲按整套评分）
             if (TryWearApparel(pawn, role, profile)) return true;
             // 3. 远程副武器
-            if (TryTakeSidearm(pawn, rule)) return true;
+            if (TryTakeSidearm(pawn, rule, role)) return true;
             // 4. 投掷物
             if (TryTakeGrenade(pawn, rule)) return true;
 
@@ -348,10 +360,13 @@ namespace AutoEverything.AutoEquip
                     continue;
                 }
 
-                if (WeaponScorer.GetQualityRank(candidate) < (int)AESettings.equipMinQuality) continue;
                 if (WeaponClassifier.IsLockedToOtherPawn(candidate, pawn)) continue;
 
                 WeaponScoreInput score = WeaponScorer.Build(candidate, pawn, role, kind);
+                // 特化武器不受最低品质限制（Tooltip 口径）：无品质组件的独特/人格武器按 Normal 计，
+                // 若按一般武器门槛过滤，玩家调高最低品质后会把特化武器全部筛掉
+                if (!EquipPolicy.PassesQualityFloor(score.IsSpecial, score.QualityRank,
+                        (int)AESettings.equipMinQuality)) continue;
                 if (best == null || EquipPolicy.CompareWeapon(score, bestScore) < 0)
                 {
                     best = candidate;
@@ -441,23 +456,14 @@ namespace AutoEverything.AutoEquip
             for (int i = 0; i < ApparelCandidates.Count; i++)
             {
                 Apparel candidate = ApparelCandidates[i];
-                if (candidate == null || candidate.Destroyed || !candidate.Spawned) continue;
-                if (candidate.Map != pawn.Map) continue;
-                if (candidate.IsForbidden(Faction.OfPlayer) || candidate.IsBurning()) continue;
-                if (candidate.Position.Fogged(candidate.Map)) continue;
-                Area allowedArea = pawn.playerSettings != null
-                    ? pawn.playerSettings.EffectiveAreaRestrictionInPawnCurrentMap
-                    : null;
-                if (allowedArea != null && !allowedArea[candidate.Position]) continue;
-                if (!IsReservable(pawn, candidate)) continue;
+                // 地图/禁用/燃烧/迷雾/活动区/预留/可达等通用可用性过滤（含候选自身状态）
+                if (!IsCandidateAvailable(pawn, candidate)) continue;
 
                 if (!ApparelSelector.IsAllowedByPolicy(pawn, candidate.def)) continue;
                 if (!ApparelSelector.HasPartsToWear(pawn, candidate.def)) continue;
                 if (!ApparelSelector.IsWearableNow(pawn, candidate)) continue;
                 if (WeaponClassifier.IsLockedToOtherPawn(candidate, pawn)) continue;
                 if (maxDistance > 0f && pawn.Position.DistanceTo(candidate.Position) > maxDistance) continue;
-                // 不可达目标不要派发 Job：否则 Job 立刻失败，下一轮又重复派发（与武器候选同一处理）
-                if (!pawn.CanReach(candidate, PathEndMode.Touch, Danger.Deadly)) continue;
 
                 ApparelSelector.CollectConflicts(pawn, candidate, ConflictBuffer);
                 if (ConflictBuffer.Count > ApparelScorer.MaxConflictDrops) continue;
@@ -524,7 +530,7 @@ namespace AutoEverything.AutoEquip
                 + "（评分 " + currentScore.ToString("F0") + "→" + candidateScore.ToString("F0") + "）";
         }
 
-        private static bool TryTakeSidearm(Pawn pawn, EquipRoleRule rule)
+        private static bool TryTakeSidearm(Pawn pawn, EquipRoleRule rule, RoleGroup role)
         {
             if (rule.Sidearms <= 0) return false;
             if (pawn.WorkTagIsDisabled(WorkTags.Violent)) return false;
@@ -541,15 +547,15 @@ namespace AutoEverything.AutoEquip
                 ThingWithComps candidate = WeaponCandidates[i];
                 if (candidate == primary || !IsCandidateAvailable(pawn, candidate)) continue;
                 if (WeaponClassifier.Classify(candidate.def) != WeaponKind.Ranged) continue;
-                if (WeaponScorer.GetQualityRank(candidate) < (int)AESettings.equipMinQuality) continue;
                 if (WeaponClassifier.IsLockedToOtherPawn(candidate, pawn)) continue;
                 if (InventoryContainsDef(pawn, candidate.def)) continue;
                 if (primary != null && primary.def == candidate.def) continue;
                 // 主武器与已有副武器全部互斥同类：避免泵动霰弹枪 + 链式霰弹枪这种定位重复的搭配
                 if (SharesTypeWithCarriedRanged(pawn, primary, candidate.def)) continue;
 
-                WeaponScoreInput score = WeaponScorer.Build(candidate, pawn,
-                    RoleDetector.DetectRoleGroup(pawn), WeaponKind.Ranged);
+                WeaponScoreInput score = WeaponScorer.Build(candidate, pawn, role, WeaponKind.Ranged);
+                if (!EquipPolicy.PassesQualityFloor(score.IsSpecial, score.QualityRank,
+                        (int)AESettings.equipMinQuality)) continue;
                 if (best == null || EquipPolicy.CompareWeapon(score, bestScore) < 0)
                 {
                     best = candidate;
@@ -617,6 +623,7 @@ namespace AutoEverything.AutoEquip
 
                 // 按杀伤力而非市价选投掷物，避免高价材质/装饰特性干扰
                 float score = WeaponScorer.ComputeThrownScore(candidate);
+                if (score <= 0f) continue;
                 if (best == null || score > bestScore)
                 {
                     best = candidate;
