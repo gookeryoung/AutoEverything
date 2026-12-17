@@ -27,7 +27,7 @@
 
 | 标签页 | 主要判定配置项 |
 |--------|----------------|
-| **人员评级** | 评级开关、评级范围（殖民者含食尸鬼 / 访问者 / 奴隶与囚犯，默认全开）、SSS/SS/S 判定规则表（逐条开关 + 工作狂系列双火数格内滑条）、A 档（最少双火 2 / 兴趣合计 3）、B 档（最少双火 1 / 兴趣合计 3）、特殊天赋/技能直接 S、沉鱼落雁+社交双火直接 S、配偶评级豁免及最低档位、立即评级/清除评级 |
+| **人员评级** | 评级开关、评级范围（殖民者含食尸鬼 / 访问者 / 奴隶与囚犯，默认全开）、SSS/SS/S 判定规则表（逐条开关 + 工作狂系列双火数格内滑条）、A 档（最少双火 2 / 兴趣合计 3）、B 档（最少双火 1 / 兴趣合计 3）、特殊天赋/技能直接 S、沉鱼落雁+社交双火直接 S、配偶评级豁免及最低档位、立即评级/清除评级、自定义评级管理（查看名字/档位/生效状态，单条或全部清除） |
 | **分组标记** | **殖民者栏五类角色分组白名单条件**（页内第一块）+ **头像标识规则**（第二块：坚韧/远程/工人/贸易 4 种头像图标的显示开关与白名单条件勾选）+ **高价值自动标记**（第三块：标记开关、高价值档位阈值（默认 S）、扫描范围（仅非玩家阵营 / 仅玩家阵营，二选一）、发现时弹消息、立即扫描标记） |
 | **工作自动** | 工作自动开关、每人最多核心工作数（默认 3）、技能保底高级/中级阈值（默认 8/12 → 优先级 3/2）、研究员搬运清洁降级、重配周期（默认 60s）、战斗中按地图暂停自动、立即重配工作（角色分组配置已移入分组标记页，本页顶部仅提示入口） |
 | **自动携带** | 顶部启用开关、携带周期（默认 100s）、立即执行/恢复默认，下分三个配置块：**食物**（总量默认 3）、**成瘾品**（10 项逐项数量 + 用药方案开关与立即分配）、**强化血清**（4 项逐项数量，默认仅高价值单位） |
@@ -151,10 +151,15 @@
 
 ### 自定义评级识别码（玩家可调）
 
-自定义评级可为指定殖民者手动指定档次，**跳过自动公式计算**。设置/清除 UI 已随殖民者检视面板移除，现有存档中的条目继续生效。
+自定义评级可为指定 Pawn 手动指定档次，**跳过自动公式计算**。设置入口已随殖民者检视面板移除，现有条目继续生效；【自动】→ 人员评级页底部提供「自定义评级」管理块用于查看与清除。
 
-- **存档格式**：`List<string>`，元素格式 `档次#Pawn名字`，如 `S#王五`
-- **运行时**：解析为 `Dictionary<名字, CombatTier>` 供快速查询
+- **存档键与格式**：`ae_customTierIdEntries` 为 `List<string>`，元素格式 `thingIDNumber|档次枚举名|名字快照`，如 `12345|S|王五`；解析按前两个 `|` 切分，名字中的 `|` 与 `#` 原样保留
+- **命中条件**：同一存档内 `thingIDNumber` 相等且当前 `GetPawnLookupName(pawn)` 等于名字快照才生效；重名 Pawn 互不覆盖，其他存档即使 ID 相同但名字不同也不会串用
+- **运行时**：解析为 `Dictionary<thingIDNumber, CustomTierEntry>` 供快速查询；统一入口 `AESettings.TryGetCustomTier(Pawn, out CombatTier)`
+- **旧数据迁移**：旧键 `ae_customTierEntries`（`档次#名字`）仅在加载时读入运行时列表；首次进入游戏会话的首个 tick 按当前可管理 Pawn 名册匹配迁移到新键（同名多 Pawn 全部迁移；同名多条旧条目后者覆盖前者；未匹配条目计数写日志后丢弃）；保存只写新键，旧键不再写回；若新键已有数据则跳过旧键迁移仅清理旧列表，迁移只执行一次
+- **管理入口**：【自动】→ 人员评级页「自定义评级（N 条）」块，逐行显示名字快照 + 档位 + 「生效中」/「未匹配」与「清除」按钮，底部「清除全部自定义评级」；清除后评级恢复自动判定，开启评级标签时下一逻辑 tick 立即刷新 Nick 前缀；不提供新增设置入口
+- **跨存档与改名**：ModSettings 为全局配置，条目只在其 ID 与名字同时命中的存档生效，其余存档显示「未匹配」可手动清除；修改 Nick 后名字快照失配也会显示「未匹配」
+- **版本回退**：旧版本不识别 `ae_customTierIdEntries`，回退后自定义评级不生效
 - **DEBUG 显示**：命中自定义评级的 Pawn 在日志中显示 `S(A)#王五`（系统档 S 在前，括号内 A 为玩家指定档）；自动档仅显示 `S#王五`
 
 ### 全局人物评级标签（Nick 改名 + 殖民者栏重排）
@@ -759,6 +764,7 @@ Source/AutoEverything/
 │   ├── PawnCollector.cs                   # 殖民者+食尸鬼统一收集（AllManagedPawns）
 │   ├── TierCacheService.cs                # 评级共享缓存（2500 tick TTL，自动 cleanup）
 │   ├── SettingsFlushRules.cs              # 设置写盘防抖判定纯逻辑（停改 0.25s 后落盘，可单测）
+│   ├── CustomTierRules.cs                 # 自定义评级条目解析/匹配/旧格式迁移纯逻辑（ADR 0003，可单测）
 │   ├── CombatSignalRules.cs               # 玩家侧战斗信号判定纯逻辑（狩猎不算战斗，可单测）
 │   ├── SchedulerRules.cs                  # 调度到期/首次错峰偏移/重阶段选择纯逻辑（可单测）
 │   ├── CombatGate.cs                      # 按地图战斗阻塞集合（AutoExecutor 写入，分配器只读）
@@ -966,6 +972,7 @@ RimWorld 运行时依赖 `Pawn`/`Map`/`Faction` 等游戏内对象，难以脱�
 | `PawnMarker` | `ComputeNewlyMarkedIds` | `HashSet<int>` + `List<int>` | dedup 跟踪纯逻辑 |
 | `TierTagHelper` | `Strip` / `HasPrefix` | `string` | 评级前缀剥离/识别（已是纯 public，无需 `*Core` 抽离） |
 | `RoleDetector` | `GetArmorPreference` / `IsBackRow` / `GetRoleOrder` | `Role` | 角色 → 护甲偏好/后排/排序优先级（已是纯 public，无需 `*Core` 抽离） |
+| `CustomTierRules` | `TryParse` / `Matches` / `MigrateLegacy` | `CustomTierEntry` / `CustomTierPawnKey` | 自定义评级条目解析、ID+名字双条件匹配与旧格式迁移 |
 
 **约定**：
 
@@ -974,7 +981,7 @@ RimWorld 运行时依赖 `Pawn`/`Map`/`Faction` 等游戏内对象，难以脱�
 3. `*Core` 标记 `internal`，通过 `InternalsVisibleTo` 暴露给测试程序集
 4. 性能敏感路径（如 `ScanAndMark`）保留内联实现，`*Core` 仅供测试，避免额外遍历分配
 
-当前覆盖：1106 个用例（含 `UiActionQueueTests` 29 / `TabStatusRulesTests` 24 / `ConfigTabLayoutTests` 26 等）。
+当前覆盖：1166 个用例（含 `UiActionQueueTests` 29 / `TabStatusRulesTests` 24 / `ConfigTabLayoutTests` 26 / `CustomTierRulesTests` 60 等）。
 
 ## 文档同步检查清单
 

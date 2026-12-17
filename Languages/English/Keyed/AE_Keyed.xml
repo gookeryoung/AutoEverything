@@ -143,6 +143,13 @@ Does not modify any object name, pure frontend drawing, safe and reversible, no 
   <AE_TT_TabStatusOn>"{0}" has an active automation module</AE_TT_TabStatusOn>
   <AE_TT_TabStatusOff>"{0}" has no active automation module</AE_TT_TabStatusOff>
   <AE_TT_TabStatusMasterOff>Master switch is off; all automation modules are paused</AE_TT_TabStatusMasterOff>
+  <AE_CFG_CustomTierHeader>Custom tiers ({0})</AE_CFG_CustomTierHeader>
+  <AE_CFG_CustomTierEmpty>No custom tiers</AE_CFG_CustomTierEmpty>
+  <AE_CFG_CustomTierActive>Active</AE_CFG_CustomTierActive>
+  <AE_CFG_CustomTierStale>Unmatched</AE_CFG_CustomTierStale>
+  <AE_CFG_CustomTierClear>Clear</AE_CFG_CustomTierClear>
+  <AE_CFG_CustomTierClearAll>Clear all custom tiers</AE_CFG_CustomTierClearAll>
+  <AE_TT_CustomTierClear>Remove this custom tier and immediately restore automatic tier evaluation</AE_TT_CustomTierClear>
   <AE_AutoEquip_SkippedInCombat>Combat detected, auto equip skipped</AE_AutoEquip_SkippedInCombat>
   <AE_AutoCarry_SkippedInCombat>Auto carry paused during combat, retry after combat ends</AE_AutoCarry_SkippedInCombat>
   <AE_TT_AutoCarry>When checked, colonists auto-carry food, drugs and enhancement serums per the per-item settings below; 0 means do not carry.

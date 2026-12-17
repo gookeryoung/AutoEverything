@@ -19,9 +19,11 @@
 - 自动携带支持逐项配置药品与血清数量：10 种成瘾品（清醒丸/活力水/佩诺西林/精神茶/魔鬼素/啤酒/烟叶/仙馔/薄片/亚咯）+ 4 种 Anomaly 强化血清，每项 0–10 滑条，0 表示不携带
 - 携带面板新增"仅高价值单位携带血清"开关与"恢复默认携带"按钮
 - 用药方案自动配置将携带面板数量同步写入 AE-* 政策"携带"列（活力水/佩诺西林仅 AB+，血清仅 S 档）
+- 人员评级页新增「自定义评级」管理块：列出条目名字快照、档位与生效状态（生效中/未匹配），支持单条清除与清除全部（清除后恢复自动判定并刷新评级前缀）；不提供新增入口（ADR 0003 P2）
 
 ### 变更
 - 配置窗口 UI 架构整理（S1 UI 架构整理）：按页拆分为 `MainTabWindow_AutoEverything.{Rating,Person,Work,Carry,Equip,General}.cs` partial；用 `IDisposable` 的 `UiScope`/`SectionScope` 取代多处手写状态保存与静态卡片几何字段，统一恢复 `Text.WordWrap/Anchor/Font`、`GUI.color/enabled` 并修正字体恢复写死 `GameFont.Small` 的问题；纯逻辑 `ConfigTab`/`TabStatusRules`/`SectionLayout` 抽取并补单测
+- 自定义评级主键迁移（ADR 0003 P0–P2）：存档键改为 `ae_customTierIdEntries`（`thingIDNumber|档次|名字快照`），判定统一走 `AESettings.TryGetCustomTier(Pawn, out CombatTier)`，解决同名 Pawn 互相覆盖与跨存档同名串用；旧键 `ae_customTierEntries` 仅在加载时读取，首次进入游戏会话首 tick 按当前可管理 Pawn 名册迁移（同名多 Pawn 全部迁移、未匹配计数记日志），保存只写新键；新增 `CustomTierRules` 纯逻辑与 60 项单测；修改 Nick 或跨存档条目在管理块显示「未匹配」
 - 配置窗口交互一致性增强：标签文案后新增启用状态圆点（`●` 绿色/`○` 灰色，主开关关闭时全部灰色并带悬停说明）；父开关关闭时从属控件灰显保留已保存值并提示需先开启的父开关；所有「立即…」按钮及勾选即时触发改为入队 `UiActionQueue`，由 `AutoExecutor.TryTick` 每 tick 按固定顺序消费一个（换档重置时清空队列）；整数/秒数滑条新增 `−`/`+` 精调按钮，副武器数改为 `− / n / +` 步进（边界禁用）；「立即装备」消息附带前 3 条变更明细（超出显示「…等 N 条」）
 - 服装比较维度修正：不再只比单件护甲值，改为整套装备的部位覆盖 × 分层叠加评估（原实现只看单件，可能为了单件护甲拆掉关键覆盖层）
 - 移动速度惩罚改为读取 `equippedStatOffsets` 原始偏移：原实现用 `GetStatValue` 含 base 1.0，该项实际退化为近常数，惩罚从未真正计入

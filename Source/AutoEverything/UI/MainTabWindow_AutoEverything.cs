@@ -86,6 +86,7 @@ namespace AutoEverything.UI
             scrollPos = Vector2.zero;
             cachedHeightTab = ConfigTab.None;
             cachedContentHeight = ConfigTabLayout.DefaultContentHeight;
+            AESettings.InvalidateCustomTierRoster();
         }
 
         public override void DoWindowContents(Rect inRect)
@@ -118,6 +119,8 @@ namespace AutoEverything.UI
                 scrollPos = Vector2.zero;
                 // 首帧按视口高度起算，随后由实际绘制高度取代，避免沿用其他标签的旧高度
                 cachedContentHeight = ConfigTabLayout.ComputeContentHeight(0f, contentRect.height);
+                // 切入评级页时刷新自定义评级名册缓存（ADR 0003：不每帧全量扫描 Pawn）
+                if (currentTab == ConfigTab.Rating) AESettings.InvalidateCustomTierRoster();
             }
 
             Rect viewRect = new Rect(0f, 0f, contentRect.width - 16f, cachedContentHeight);

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -96,6 +97,97 @@ namespace AutoEverything.UI
                             // 玩家立即关窗时 PostClose 强制落盘
                             AESettings.NotifyChanged(true);
                         });
+                }
+            }
+
+            // 自定义评级管理（ADR 0003）：只读展示 + 清除失效/改档条目
+            DrawCustomTierSection(l);
+        }
+
+        // 管理 UI 显示缓冲（每帧从索引重建，仅条目数规模，不触发全图扫描）
+        private static readonly List<CustomTierEntry> customTierDisplayBuffer = new List<CustomTierEntry>();
+        private static readonly Color ColorCustomTierActive = new Color(0.55f, 0.85f, 0.55f);
+
+        /// <summary>
+        /// 自定义评级管理块：名字快照 + 档位 + 生效状态 + 单条清除 / 清除全部。
+        /// 是否存在有效 Pawn 由 AESettings 名册缓存判定（切页、换档、开窗时失效重算）。
+        /// </summary>
+        private static void DrawCustomTierSection(Listing_Standard l)
+        {
+            List<CustomTierEntry> entries = customTierDisplayBuffer;
+            entries.Clear();
+            foreach (KeyValuePair<int, CustomTierEntry> pair in AESettings.customTierIndex)
+            {
+                entries.Add(pair.Value);
+            }
+
+            using (new SectionScope(l, "AE_CFG_CustomTierHeader".Translate(entries.Count)))
+            {
+                if (entries.Count == 0)
+                {
+                    DrawRuleText(l, "AE_CFG_CustomTierEmpty".Translate());
+                    return;
+                }
+
+                // 宽度按文本实测计算，避免不同语言下状态/按钮文字换行或截断
+                string activeText = "AE_CFG_CustomTierActive".Translate();
+                string staleText = "AE_CFG_CustomTierStale".Translate();
+                string clearText = "AE_CFG_CustomTierClear".Translate();
+                float clearWidth = Mathf.Max(64f, Text.CalcSize(clearText).x + 20f);
+                float statusWidth = Mathf.Max(64f,
+                    Mathf.Max(Text.CalcSize(activeText).x, Text.CalcSize(staleText).x) + 12f);
+
+                bool clearedAny = false;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    CustomTierEntry entry = entries[i];
+                    Rect row = l.GetRect(26f);
+                    if ((i & 1) == 1) Widgets.DrawBoxSolid(row, ColorRowAlt);
+
+                    bool active = AESettings.IsCustomTierEntryActive(entry);
+                    Rect clearRect = new Rect(row.xMax - clearWidth, row.y + 1f, clearWidth, row.height - 2f);
+                    Rect statusRect = new Rect(clearRect.x - statusWidth - 4f, row.y, statusWidth, row.height);
+                    Rect textRect = new Rect(row.x + 4f, row.y,
+                        Mathf.Max(0f, statusRect.x - row.x - 8f), row.height);
+
+                    string label = entry.Name + " · " + entry.Tier;
+                    using (new UiScope(wordWrap: false, anchor: TextAnchor.MiddleLeft))
+                    {
+                        Widgets.Label(textRect, label);
+                    }
+                    using (new UiScope(wordWrap: false, anchor: TextAnchor.MiddleLeft,
+                        color: active ? ColorCustomTierActive : ColorLabelGray))
+                    {
+                        Widgets.Label(statusRect, active ? activeText : staleText);
+                    }
+
+                    if (Widgets.ButtonText(clearRect, clearText))
+                    {
+                        AESettings.ClearCustomTier(entry.ThingId);
+                        clearedAny = true;
+                    }
+                    else
+                    {
+                        TooltipHandler.TipRegion(clearRect, "AE_TT_CustomTierClear".Translate());
+                    }
+                }
+
+                l.Gap(4f);
+                Rect clearAllRect = l.GetRect(28f);
+                if (Widgets.ButtonText(clearAllRect, "AE_CFG_CustomTierClearAll".Translate()))
+                {
+                    AESettings.ClearAllCustomTiers();
+                    clearedAny = true;
+                }
+
+                if (clearedAny)
+                {
+                    AESettings.InvalidateCustomTierRoster();
+                    if (AESettings.autoTierTag)
+                    {
+                        // 入队由逻辑 tick 立即重算并刷新 Nick 前缀，避免 OnGUI 期间全图扫描
+                        UiActionQueue.Enqueue(UiAutoAction.Tier);
+                    }
                 }
             }
         }

@@ -152,14 +152,14 @@ ModSettings 在进程启动时加载，此时无 `Current.Game`，不能在 `Exp
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 未开始 | `Source/AutoEverything/Core/CustomTierRules.cs` | `Test/AutoEverything.Tests/CustomTierRulesTests.cs` | — |
-| P1 | 未开始 | `Core/AESettings.cs`、`RoleEvaluation/CombatEvaluator.cs`、`Core/AEDebug.cs`、`Core/AutoExecutor.cs` | 同上 | — |
-| P2 | 未开始 | `UI/MainTabWindow_AutoEverything.Rating.cs`、`Languages/`、`README.md`、`CHANGELOG.md` | `make test-check` | — |
+| P0 | 完成 | `Source/AutoEverything/Core/CustomTierRules.cs`（格式/解析/匹配/旧格式解析/迁移纯逻辑）、`docs/adr/0003-custom-tier-id-migration.md`、`.trae/specs/custom-tier-id-migration/spec.md` | `Test/AutoEverything.Tests/CustomTierRulesTests.cs`（60/60） | `4f18bd3` |
+| P1 | 完成 | `Core/AESettings.cs`（新键 `ae_customTierIdEntries`、旧键仅 LoadingVars 读取、`customTierIndex`、`TryGetCustomTier(Pawn)`、`SetCustomTier(Pawn)`、`ClearCustomTier(int)`、`ClearAllCustomTiers`、名册缓存、`TryMigrateLegacyCustomTiers` 首 tick 迁移并立即落盘）、`Core/AESettings.TierTag.cs`（运行时缓存失效含名册）、`Core/AutoExecutor.cs`（`TryTick` 调用迁移）、`RoleEvaluation/CombatEvaluator.cs`、`Core/AEDebug.cs`（调用点切换 `TryGetCustomTier(pawn)`） | 同上 + `make test-check` 全绿 | `281147d` |
+| P2 | 完成 | `UI/MainTabWindow_AutoEverything.Rating.cs`（自定义评级管理块：名字/档位/生效状态/单条清除/清除全部/空态；宽度按 `Text.CalcSize`）、`UI/MainTabWindow_AutoEverything.cs`（开窗与切入评级页失效名册缓存）、`Languages/{ChineseSimplified,English}/Keyed/AE_Keyed.xml`（7 个新键）、`README.md`（自定义评级识别码/目录树/测试覆盖 1166）、`CHANGELOG.md` | `make test-check` 全绿 + 双语 XML 解析校验 | 本次提交 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：方案评审（Proposed）
-- 已完成：spec / tasks / ADR 初稿
-- 下一步：人工评审通过后改 `Accepted`，按 `tasks.md` 从 P0 实施
-- 已知坑：迁移不能在 `ExposeData` 内做；`legacyCustomTierEntries` 仅 `LoadingVars` 读取；`setCustomTier` 旧名字重载删除前确认无其他调用方
-- 最近一次全绿：未运行（本轮为纯文档改动）
+- 当前阶段：已实现（待游戏内验证）
+- 已完成：P0–P2 代码、单测（`CustomTierRulesTests` 60/60）、管理 UI、中英文翻译、README/CHANGELOG 与 ADR 落地表更新；`make test-check` 全绿
+- 下一步：游戏内验证（①含旧键 `ae_customTierEntries` 的旧存档加载首 tick 迁移，原自定义评级生效、ModSettings 重建后只含 `ae_customTierIdEntries`；②同存档两名同名殖民者各自评级互不影响，改名后条目标「未匹配」并可清除；③跨存档条目显示「未匹配」可清除且不影响原存档；④清除后评级立即恢复自动判定并刷新 Nick 前缀；⑤空态与清除全部正常）
+- 已知坑：迁移必须在 `Current.Game` 存在后（`TryTick` 的 `EnsureCurrentSession` 之后）执行，且 `PawnCollector.AllManagedPawns()` 返回复用缓冲，调用后先转成 `List<CustomTierPawnKey>` 再调纯逻辑；新键非空时跳过旧键迁移仅清空旧列表；管理块清除动作入队 `UiActionQueue.Tier`（不在 OnGUI 内全图扫描）；名册缓存随 `ResetRuntimeCaches`/`PreOpen`/切入评级页失效
+- 最近一次全绿：2026-12-18 `make test-check`（`[CustomTierRules] 60/60`、`All tests passed.`）
