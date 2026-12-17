@@ -23,15 +23,22 @@ namespace AutoEverything.Core
         // 用药方案自动配置：默认关闭——会修改殖民者的 DrugPolicy 分配（覆盖玩家手动设置），玩家主动开启更安全
         public static bool autoDrugPolicyEnabled = false; // AutoDrugPolicy 用药方案（AE-S/AE-AB/AE-CDX 三套政策按评级自动分配）
 
-        // 自定义战斗评级识别码
-        // 设计：玩家可为指定殖民者手动指定档次，跳过自动公式计算
-        //   场景：玩家认为某个 S 档殖民者特别关键，强制锁为 S；
+        // 自定义战斗评级识别码（ADR 0003）
+        // 设计：玩家可为指定 Pawn 手动指定档次，跳过自动公式计算
+        //   场景：玩家认为某个 S 档 Pawn 特别关键，强制锁为 S；
         //         或某 X 档小人有特殊价值，需提升到 A
-        //   存档载体：List<string>，元素格式 "档次#Pawn名字"，如 "S#王五"
-        //   运行时：解析为 Dictionary<名字, CombatTier> 供快速查询
+        //   存档载体：List<string>，元素格式 "thingIDNumber|档次枚举名|名字快照"，如 "12345|S|王五"
+        //   命中条件：thingIDNumber 相等且名字快照等于当前 GetPawnLookupName(pawn)（解决重名覆盖与跨存档串用）
+        //   运行时：解析为 Dictionary<thingIDNumber, CustomTierEntry> 供快速查询
         //   命中自定义评级的 Pawn 跳过自动评级逻辑，直接采用指定档次
-        public static List<string> customTierEntries = new List<string>();
-        public static Dictionary<string, CombatTier> customTierMap = new Dictionary<string, CombatTier>();
+        public static List<string> customTierIdEntries = new List<string>();
+        internal static readonly Dictionary<int, CustomTierEntry> customTierIndex = new Dictionary<int, CustomTierEntry>();
+        // 旧存档兼容：仅 LoadingVars 时读取旧键 ae_customTierEntries（"档次#名字"），
+        // 延迟到首次进入游戏会话后由 TryMigrateLegacyCustomTiers 按名字匹配当前可管理 Pawn 迁移；保存不再写旧键
+        private static List<string> legacyCustomTierEntries = new List<string>();
+        // 管理 UI 状态缓存：thingIDNumber → 当前可管理 Pawn 的纯净名；切页/换档时失效，避免每帧全量扫描
+        private static readonly Dictionary<int, string> customTierRoster = new Dictionary<int, string>();
+        private static bool customTierRosterValid;
 
         // 调试
         public static bool debugLogging = false;       // 详细日志开关
@@ -156,12 +163,24 @@ namespace AutoEverything.Core
             LookCompat(ref iconTraderSocialMajor, "iconTraderSocialMajor", true);
             LookCompat(ref iconTraderSocialLevel8, "iconTraderSocialLevel8", true);
 
-            // 自定义评级：以 List<string> 作为存档载体（"档次#名字" 格式）
-            // 存档加载后需重建运行时字典
-            // 集合类型无法用 LookCompat 双读，直接用新键（旧存档会丢失自定义评级，需玩家重设）
-            Scribe_Collections.Look(ref customTierEntries, "ae_customTierEntries", LookMode.Value);
-            if (customTierEntries == null) customTierEntries = new List<string>();
-            RebuildCustomTierMap();
+            // 自定义评级（ADR 0003）：新键双向读写；旧键仅在 LoadingVars 时读入运行时列表，
+            // 保存只写新键。旧条目在首次进入游戏会话后由 TryMigrateLegacyCustomTiers 按名字迁移。
+            if (Scribe.mode == LoadSaveMode.LoadingVars)
+            {
+                customTierIdEntries = new List<string>();
+                Scribe_Collections.Look(ref customTierIdEntries, "ae_customTierIdEntries", LookMode.Value);
+                if (customTierIdEntries == null) customTierIdEntries = new List<string>();
+
+                legacyCustomTierEntries = new List<string>();
+                Scribe_Collections.Look(ref legacyCustomTierEntries, "ae_customTierEntries", LookMode.Value);
+                if (legacyCustomTierEntries == null) legacyCustomTierEntries = new List<string>();
+            }
+            else if (Scribe.mode == LoadSaveMode.Saving)
+            {
+                if (customTierIdEntries == null) customTierIdEntries = new List<string>();
+                Scribe_Collections.Look(ref customTierIdEntries, "ae_customTierIdEntries", LookMode.Value);
+            }
+            RebuildCustomTierIndex();
 
             // 全局评级标签原名映射持久化：避免重启后丢失导致误剥离玩家手动改的 Nick
             Scribe_Collections.Look(ref tierTagOriginalEntries, "ae_tierTagOriginals", LookMode.Value);
@@ -225,84 +244,174 @@ namespace AutoEverything.Core
         }
 
         /// <summary>
-        /// 重建运行时字典：将 "档次#名字" 列表解析为 Dictionary。
-        /// 在 ExposeData 之后与每次写入后调用，保持运行时数据一致。
+        /// 重建运行时索引：解析 customTierIdEntries 为 Dictionary&lt;thingIDNumber, CustomTierEntry&gt;。
+        /// 在 ExposeData 之后与每次写入后调用，保持运行时数据一致；非法条目跳过。
         /// </summary>
-        public static void RebuildCustomTierMap()
+        public static void RebuildCustomTierIndex()
         {
-            customTierMap.Clear();
-            if (customTierEntries == null) return;
-            for (int i = 0; i < customTierEntries.Count; i++)
+            customTierIndex.Clear();
+            if (customTierIdEntries == null) return;
+            for (int i = 0; i < customTierIdEntries.Count; i++)
             {
-                string entry = customTierEntries[i];
-                if (string.IsNullOrEmpty(entry)) continue;
-
-                int sep = entry.IndexOf('#');
-                if (sep <= 0 || sep >= entry.Length - 1) continue;
-
-                string tierStr = entry.Substring(0, sep);
-                string name = entry.Substring(sep + 1);
-                if (System.Enum.TryParse(tierStr, out CombatTier tier))
-                {
-                    // 同一名字后写覆盖前写
-                    customTierMap[name] = tier;
-                }
+                CustomTierEntry entry;
+                if (!CustomTierRules.TryParse(customTierIdEntries[i], out entry)) continue;
+                // 同 ID 后写覆盖前写（SetCustomTier 写入时已按 ID 去重）
+                customTierIndex[entry.ThingId] = entry;
             }
         }
 
         /// <summary>
-        /// 设置/更新某 Pawn 的自定义评级。
-        /// 写入会立即更新存档载体与运行时字典。
+        /// 设置/更新某 Pawn 的自定义评级（写入新格式条目并重建索引）。
+        /// 保留为可测 API 供未来 UI 复用；本期管理 UI 仅查看/清除。
         /// </summary>
-        public static void SetCustomTier(string name, CombatTier tier)
+        public static void SetCustomTier(Pawn pawn, CombatTier tier)
         {
-            if (string.IsNullOrEmpty(name)) return;
+            if (pawn == null) return;
+            string lookupName = CombatEvaluator.GetPawnLookupName(pawn);
+            if (string.IsNullOrEmpty(lookupName)) return;
 
-            // 移除旧条目
-            for (int i = customTierEntries.Count - 1; i >= 0; i--)
+            if (customTierIdEntries == null) customTierIdEntries = new List<string>();
+            int thingId = pawn.thingIDNumber;
+            for (int i = customTierIdEntries.Count - 1; i >= 0; i--)
             {
-                int sep = customTierEntries[i].IndexOf('#');
-                if (sep > 0 && sep < customTierEntries[i].Length - 1
-                    && customTierEntries[i].Substring(sep + 1) == name)
+                CustomTierEntry existing;
+                if (CustomTierRules.TryParse(customTierIdEntries[i], out existing)
+                    && existing.ThingId == thingId)
                 {
-                    customTierEntries.RemoveAt(i);
+                    customTierIdEntries.RemoveAt(i);
                 }
             }
-            customTierEntries.Add(tier + "#" + name);
-            customTierMap[name] = tier;
+            customTierIdEntries.Add(CustomTierRules.Format(thingId, tier, lookupName));
+            RebuildCustomTierIndex();
+            TierCacheService.Clear();
+            NotifyChanged(true);
         }
 
         /// <summary>
-        /// 清除某 Pawn 的自定义评级，恢复自动判定。
+        /// 清除某 Pawn 的自定义评级，恢复自动判定（按 thingIDNumber 移除所有同 ID 条目）。
         /// </summary>
-        public static void ClearCustomTier(string name)
+        public static void ClearCustomTier(int thingId)
         {
-            if (string.IsNullOrEmpty(name)) return;
+            if (customTierIdEntries == null) return;
 
-            for (int i = customTierEntries.Count - 1; i >= 0; i--)
+            bool removed = false;
+            for (int i = customTierIdEntries.Count - 1; i >= 0; i--)
             {
-                int sep = customTierEntries[i].IndexOf('#');
-                if (sep > 0 && sep < customTierEntries[i].Length - 1
-                    && customTierEntries[i].Substring(sep + 1) == name)
+                CustomTierEntry existing;
+                if (CustomTierRules.TryParse(customTierIdEntries[i], out existing)
+                    && existing.ThingId == thingId)
                 {
-                    customTierEntries.RemoveAt(i);
+                    customTierIdEntries.RemoveAt(i);
+                    removed = true;
                 }
             }
-            customTierMap.Remove(name);
+            if (!removed) return;
+            RebuildCustomTierIndex();
+            TierCacheService.Clear();
+            NotifyChanged(true);
+        }
+
+        /// <summary>清除全部自定义评级条目，恢复自动判定。</summary>
+        public static void ClearAllCustomTiers()
+        {
+            bool hadEntries = (customTierIdEntries != null && customTierIdEntries.Count > 0)
+                || customTierIndex.Count > 0;
+            customTierIdEntries = new List<string>();
+            customTierIndex.Clear();
+            if (!hadEntries) return;
+            TierCacheService.Clear();
+            NotifyChanged(true);
         }
 
         /// <summary>
-        /// 查询某 Pawn 是否有自定义评级。
-        /// 命中时返回 true 并赋值 tier。
+        /// 查询某 Pawn 是否有自定义评级：必须 ID 相等且名字快照等于当前纯净名才命中。
         /// </summary>
-        public static bool TryGetCustomTier(string name, out CombatTier tier)
+        public static bool TryGetCustomTier(Pawn pawn, out CombatTier tier)
         {
-            if (string.IsNullOrEmpty(name))
-            {
-                tier = CombatTier.X;
+            tier = CombatTier.X;
+            if (pawn == null) return false;
+
+            CustomTierEntry entry;
+            if (!customTierIndex.TryGetValue(pawn.thingIDNumber, out entry)) return false;
+            if (!CustomTierRules.Matches(entry, pawn.thingIDNumber, CombatEvaluator.GetPawnLookupName(pawn)))
                 return false;
+
+            tier = entry.Tier;
+            return true;
+        }
+
+        /// <summary>使管理 UI 的当前可管理 Pawn 名册缓存失效（切换页面/换档/迁移后由调用方触发）。</summary>
+        internal static void InvalidateCustomTierRoster()
+        {
+            customTierRosterValid = false;
+        }
+
+        /// <summary>管理 UI 状态判定：在当前存档可管理 Pawn 中查找同 ID 同名者（名册缓存一次，不每帧全量扫描）。</summary>
+        internal static bool IsCustomTierEntryActive(CustomTierEntry entry)
+        {
+            EnsureCustomTierRoster();
+            string lookupName;
+            return customTierRoster.TryGetValue(entry.ThingId, out lookupName)
+                && CustomTierRules.Matches(entry, entry.ThingId, lookupName);
+        }
+
+        private static void EnsureCustomTierRoster()
+        {
+            if (customTierRosterValid) return;
+            customTierRoster.Clear();
+            List<Pawn> pawns = PawnCollector.AllManagedPawns();
+            for (int i = 0; i < pawns.Count; i++)
+            {
+                Pawn pawn = pawns[i];
+                if (pawn == null) continue;
+                customTierRoster[pawn.thingIDNumber] = CombatEvaluator.GetPawnLookupName(pawn);
             }
-            return customTierMap.TryGetValue(name, out tier);
+            customTierRosterValid = true;
+        }
+
+        /// <summary>
+        /// 旧存档自定义评级迁移（ADR 0003）：必须在进入游戏会话后（Current.Game 存在）调用；
+        /// 按当前可管理 Pawn 的纯净名匹配旧条目（重名全部迁移），未匹配计数写日志后清空旧列表并立即写盘。
+        /// legacy 清空后不再触发（只执行一次）。
+        /// </summary>
+        internal static void TryMigrateLegacyCustomTiers()
+        {
+            if (legacyCustomTierEntries == null || legacyCustomTierEntries.Count == 0) return;
+
+            // C2：新键已有数据时不重复迁移，仅清空运行时旧列表（下次保存不再写旧键）
+            if (customTierIdEntries != null && customTierIdEntries.Count > 0)
+            {
+                int skipped = legacyCustomTierEntries.Count;
+                legacyCustomTierEntries.Clear();
+                NotifyChanged(false);
+                FlushSettings(true);
+                AEDebug.Log(() => $"[AutoEverything] 自定义评级旧数据跳过迁移（新键非空）: {skipped} 条");
+                return;
+            }
+
+            List<Pawn> pawns = PawnCollector.AllManagedPawns();
+            List<CustomTierPawnKey> pawnKeys = new List<CustomTierPawnKey>(pawns.Count);
+            for (int i = 0; i < pawns.Count; i++)
+            {
+                Pawn pawn = pawns[i];
+                if (pawn == null) continue;
+                pawnKeys.Add(new CustomTierPawnKey
+                {
+                    ThingId = pawn.thingIDNumber,
+                    Name = CombatEvaluator.GetPawnLookupName(pawn)
+                });
+            }
+
+            int unmatched;
+            List<string> migrated = CustomTierRules.MigrateLegacy(legacyCustomTierEntries, pawnKeys, out unmatched);
+            int oldCount = legacyCustomTierEntries.Count;
+            legacyCustomTierEntries.Clear();
+            customTierIdEntries = migrated ?? new List<string>();
+            RebuildCustomTierIndex();
+            InvalidateCustomTierRoster();
+            NotifyChanged(true);
+            FlushSettings(true);
+            AEDebug.Log(() => $"[AutoEverything] 自定义评级旧数据迁移: 旧条目={oldCount} 新条目={customTierIdEntries.Count} 未匹配={unmatched}");
         }
 
         public static void DrawSettings(Rect inRect)

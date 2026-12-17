@@ -53,8 +53,8 @@ namespace AutoEverything.Core
             CombatTier autoTier = CombatEvaluator.GetSystemTier(pawn);
             string name = CombatEvaluator.GetPawnLookupName(pawn);
 
-            // 命中自定义评级时把自定义档写入括号
-            if (AESettings.TryGetCustomTier(name, out CombatTier customTier))
+            // 命中自定义评级时把自定义档写入括号（ADR 0003：按 Pawn 的 ID + 名字快照查询）
+            if (AESettings.TryGetCustomTier(pawn, out CombatTier customTier))
             {
                 return autoTier + "(" + customTier + ")#" + name;
             }

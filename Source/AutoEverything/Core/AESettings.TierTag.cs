@@ -37,6 +37,7 @@ namespace AutoEverything.Core
         internal static void ResetRuntimeCaches()
         {
             sortRoleCache.Clear();
+            InvalidateCustomTierRoster();
         }
 
         /// <summary>

@@ -41,8 +41,8 @@ namespace AutoEverything.RoleEvaluation
         {
             if (pawn == null) return CombatTier.X;
 
-            // 自定义评级优先：玩家可在面板上指定档次，覆盖自动判定
-            if (AESettings.TryGetCustomTier(GetPawnLookupName(pawn), out CombatTier customTier))
+            // 自定义评级优先：玩家指定档次覆盖自动判定（ADR 0003：thingIDNumber + 名字快照命中）
+            if (AESettings.TryGetCustomTier(pawn, out CombatTier customTier))
                 return customTier;
 
             return GetSystemTier(pawn);
@@ -460,7 +460,7 @@ namespace AutoEverything.RoleEvaluation
             // LabelShort 包含昵称，对玩家可读且稳定
             // 但若玩家点了"全局人物评级"按钮把 Nick 改为 "S#王五" 格式，
             //   需剥离评级前缀返回纯净名 "王五"，否则：
-            //   1) customTierMap 查询失配（玩家设置时用的是原名）
+            //   1) customTierIndex 查询失配（玩家设置时用的是原名）
             //   2) 面板拼接会变成 "S#S#王五" 双重前缀
             return TierTagHelper.Strip(pawn.LabelShort ?? string.Empty);
         }

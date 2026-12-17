@@ -161,6 +161,10 @@ namespace AutoEverything.Core
             // 换档后旧局的计时器/计数/缓存不能带入新局，且主开关关闭时同样需要复位
             RuntimeState.EnsureCurrentSession();
 
+            // 旧存档自定义评级迁移（ADR 0003）：必须在会话重置之后、Current.Game 存在时执行；
+            // 旧列表清空后本调用立即返回，不产生周期开销
+            AESettings.TryMigrateLegacyCustomTiers();
+
             // 消费 UI 延迟动作（每 tick 最多一个，固定顺序 Tier→Work→Mark→Carry→Equip→DrugPolicy）：
             // 必须在主开关提前返回之前执行，与既有手动触发不受主开关限制的行为保持一致
             ConsumeDeferredUiAction();
