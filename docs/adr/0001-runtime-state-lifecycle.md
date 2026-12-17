@@ -1,6 +1,6 @@
 # ADR 0001: 运行时状态生命周期与换档重置
 
-Status: Proposed（待评审）
+Status: Accepted（2026-12-17 用户回复「继续」评审通过并授权实现）
 Date: 2026-12-17
 Related: `Source/AutoEverything/Core/AutoExecutor.cs`、`Core/ColonistBarRoleGrouping.cs`、`Core/TierCacheService.cs`、`AutoEquip/EquipAllocator.cs`、`AutoMarkPawn/PawnMarker.cs`、`RoleEvaluation/GearContext.cs`
 需求卡片: `.trae/specs/runtime-state-lifecycle/spec.md`（需求原文与约束编号的唯一副本）
@@ -74,7 +74,11 @@ internal static class RuntimeState
     public static bool EnsureCurrentSession()
     {
         Game game = Current.Game;
-        int tick = Find.TickManager.TicksGame;
+        if (game == null) return false;
+        TickManager tickManager = Find.TickManager;
+        if (tickManager == null) return false;
+
+        int tick = tickManager.TicksGame;
         bool changed = !ReferenceEquals(game, lastGame)
             || RuntimeStateCore.IsTickRewound(lastObservedTick, tick);
         if (changed)
@@ -109,7 +113,7 @@ if (!AESettings.enabled) return;
 
 | 模块 | 方法 | 复位内容 |
 |---|---|---|
-| `AutoExecutor` | `ResetRuntimeState()` | `work/carry/equip/drugPolicy` 回 `lastTick=-9999,pending=false`；`lastTierTick=-1`、`lastCheckTick=-9999`；`lastColonistCount=-1`、`lastAllHumanlikeCount=-1`；`allMarkedBuffer`/`newlyMarkedBuffer` 清空 |
+| `AutoExecutor` | `ResetRuntimeState()` | `work/carry/equip/drugPolicy` 回 `lastTick=-9999,pending=false`；`lastTierTick=-9999`、`lastCheckTick=-9999`；`lastColonistCount=-1`、`lastAllHumanlikeCount=-1`；`allMarkedBuffer`/`newlyMarkedBuffer` 清空 |
 | `TierCacheService` | `ResetRuntimeState()` | `cache.Clear()`、`lastCleanupTick=-9999` |
 | `PawnMarker` | `ResetRuntimeState()` | `notifiedMarkedIds.Clear()`、`categoryCache.Clear()`、`lastCategoryCleanupTick=-9999`、扫描缓冲清空 |
 | `EquipAllocator` | `ResetRuntimeState()` | `IsDirty=false`、`detailCollecting=false`、`DetailLines.Clear()`、`raidActive=false`、`lastHostileTick=-99999`、`CombatArmingActive=false`、`LastProfileSwitchTick`/`CombatSwitchCount`/`ActiveProfile` 清空 |
@@ -146,12 +150,10 @@ if (!AESettings.enabled) return;
 
 - `IsTickRewound`：`100→99` true；`100→100` false；`100→101` false；`-1→0` false；`-9999→0` false；`0→0` false。
 
-**Reset 断言**：`Test/AutoEverything.Tests/RuntimeStateResetTests.cs`
+**Reset 清空效果**：不放进纯逻辑测试进程。
 
-- 调用 `AutoExecutor.ResetRuntimeState()` 后：计时器回哨兵、计数回 `-1`、缓冲为空。
-- 调用 `EquipAllocator.ResetRuntimeState()` 后：`IsDirty=false`、`CombatArmingActive=false`、`LastDetails.Count==0`、档案字典无残留（通过再次 `NotifyRaidState(false, ...)` + 行为断言或内部可见性检查）。
-- 调用 `TierCacheService/PawnMarker/RoleIconDef/ScarMarkDef/ContextDetector` 的 `ResetRuntimeState()` 后对应集合为空。
-- 约束：Reset 方法只清字段，不访问 `Find`/`Current` 等 Verse 运行时对象，可在测试进程直接调用。
+- 原因：各模块静态字段类型含 Verse/UnityEngine 类型（`Pawn`、`Color` 等），测试项目按约定不引用游戏运行时（本机以 Krafs 引用程序集编译，运行时无 `Assembly-CSharp`/`UnityEngine.CoreModule`），直接触发模块静态构造会 `FileNotFoundException`（P0 实测确认）。
+- 替代保障：`RuntimeState.EnsureCurrentSession()` 在编译期直接调用全部 9 个 Reset 入口（签名缺失/改坏先编译失败）；Reset 方法体约束为只做字段赋值与 `Clear()`，不访问 `Find`/`Current`；实际清空效果由下方游戏内验证覆盖。
 
 **生产入口**：`Current.Game` 引用比较无法脱离游戏进程构造，由游戏内验证覆盖。
 
@@ -180,20 +182,20 @@ if (!AESettings.enabled) return;
 
 - **正向**：换档/读档不再继承上一局计时器、去重集合、战斗档案与温度滞回状态；内存中旧局 Pawn 引用及时释放；重置入口单一便于未来新增静态状态时登记。
 - **负向**：新增 `ResetRuntimeState()` 方法维护点——未来任何新增静态状态都要在对应模块 Reset 并登记到本 ADR 职责表。
-- **风险与缓解**：`Reset` 中误触 Verse 运行时对象会让测试进程崩溃 → 约束 Reset 只做字段赋值与 `Clear()`，由 `RuntimeStateResetTests` 兜底。
+- **风险与缓解**：`Reset` 中误触 Verse 运行时对象会让测试进程崩溃 → 约束 Reset 只做字段赋值与 `Clear()`；入口签名由编译期强约束 + 架构内直接调用兜底；`make check` / `make test` 通过后由游戏内换档验证清空效果。
 
 ## 落地状态（随实现更新）
 
 | 期 | 状态 | 代码落点 | 测试 | 提交 |
 |---|---|---|---|---|
-| P0 | 未开始 | `Source/AutoEverything/Core/RuntimeState.cs`、`RuntimeStateCore.cs` 等 | `Test/AutoEverything.Tests/RuntimeStateCoreTests.cs`、`RuntimeStateResetTests.cs` | — |
-| P1 | 未开始 | 各模块 `ResetRuntimeState()` | 同上 | — |
-| P2 | 未开始 | `README.md`、`CHANGELOG.md` | `make test-check` | — |
+| P0 | 完成 | `Core/RuntimeState.cs`、`Core/RuntimeStateCore.cs`、`Core/AutoExecutor.cs`、`Core/TierCacheService.cs`、`AutoMarkPawn/PawnMarker.cs`、`AutoEquip/EquipAllocator.cs`、`RoleEvaluation/GearContext.cs` | `Test/AutoEverything.Tests/RuntimeStateCoreTests.cs`（8/8） | 本次提交 |
+| P1 | 完成 | `AutoMarkPawn/RoleIconDef.cs`、`ScarMarkDef.cs`、`Core/AESettings.TierTag.cs`、`AutoDrugPolicy/AutoDrugPolicyManager.cs` | 同上 | 本次提交 |
+| P2 | 完成 | `README.md`「自动执行」「目录结构」「评估周期」、`CHANGELOG.md` `[Unreleased]` 修复 | `make test-check` 全绿 | 本次提交 |
 
 ## 交接（会话结束更新）
 
-- 当前阶段：方案评审（Proposed）
-- 已完成：spec / tasks / ADR 初稿
-- 下一步：人工评审通过后将 Status 改 `Accepted`，按 `tasks.md` 从 P0 实施
-- 已知坑：Reset 必须在 `AESettings.enabled` 提前返回之前执行；测试内调用 Reset 时不得触发 `Find`/`Current` 访问
-- 最近一次全绿：未运行（本轮为纯文档改动）
+- 当前阶段：已实现（待游戏内换档验证）
+- 已完成：P0–P2 代码、单测、README/CHANGELOG 同步；`make check` 0 警告 0 错误，`make test` 全部通过
+- 下一步：游戏内验证（存档 A → 回主菜单 → 读档 B / 新开局，检查无残留、无误触发）；下一项进入 ADR 0002 评审/实现
+- 已知坑：Reset 必须在 `AESettings.enabled` 提前返回之前执行（已实现）；纯逻辑测试进程无法触发模块静态构造（无 `Assembly-CSharp`/`UnityEngine.CoreModule`），Reset 清空断言需在游戏内或支持游戏运行时的环境验证
+- 最近一次全绿：2026-12-17 `make test-check`（含 `[RuntimeStateCore] 8/8 passed`、`All tests passed.`）

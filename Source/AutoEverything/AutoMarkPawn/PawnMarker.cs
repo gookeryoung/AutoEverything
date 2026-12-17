@@ -105,6 +105,21 @@ namespace AutoEverything.AutoMarkPawn
         private static int lastCategoryCleanupTick = -9999;
 
         /// <summary>
+        /// 复位运行时状态：换档/读档/新开局时由 <see cref="RuntimeState"/> 调用。
+        /// thingIDNumber 在不同存档会重复，旧局的通知去重与类别缓存不能带入新局。
+        /// </summary>
+        internal static void ResetRuntimeState()
+        {
+            notifiedMarkedIds.Clear();
+            scanBuffer.Clear();
+            currentIdsBuffer.Clear();
+            entryBuffer.Clear();
+            categoryCache.Clear();
+            categoryCleanupBuffer.Clear();
+            lastCategoryCleanupTick = -9999;
+        }
+
+        /// <summary>
         /// 判断 Pawn 是否为高价值（S+ 档次，含自定义评级覆盖）。
         /// CombatEvaluator.GetCombatTier 优先返回自定义评级，未命中则返回自动判定。
         /// 评级查询走 TierCacheService（2500 tick 缓存），避免每帧重算。

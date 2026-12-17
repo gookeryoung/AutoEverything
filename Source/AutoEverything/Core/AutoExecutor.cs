@@ -123,11 +123,33 @@ namespace AutoEverything.Core
         private const int EquipErrorSalt = 0xA700;
 
         /// <summary>
+        /// 复位全部运行时静态状态到新进程首次进入游戏时的初值（由 <see cref="RuntimeState"/> 在会话切换时调用）。
+        /// 只做字段赋值与集合 Clear，不访问 Verse 运行时对象，测试进程可直接调用。
+        /// </summary>
+        internal static void ResetRuntimeState()
+        {
+            work = new PhaseState { lastTick = -9999, pending = false };
+            carry = new PhaseState { lastTick = -9999, pending = false };
+            equip = new PhaseState { lastTick = -9999, pending = false };
+            drugPolicy = new PhaseState { lastTick = -9999, pending = false };
+            lastTierTick = -9999;
+            lastCheckTick = -9999;
+            lastColonistCount = -1;
+            lastAllHumanlikeCount = -1;
+            allMarkedBuffer.Clear();
+            newlyMarkedBuffer.Clear();
+        }
+
+        /// <summary>
         /// 由 <see cref="AutoEverythingGameComponent"/>.Tick 每 tick 调用。
         /// 静态门控：每 60 tick 检查一次殖民者数量变化与周期触发。
         /// </summary>
         public static void TryTick()
         {
+            // 会话切换检测/重置必须早于主开关提前返回与 60 tick 门控：
+            // 换档后旧局的计时器/计数/缓存不能带入新局，且主开关关闭时同样需要复位
+            RuntimeState.EnsureCurrentSession();
+
             // 主开关（底部【自动】面板）：关闭时所有自动阶段静默跳过
             if (!AESettings.enabled) return;
 

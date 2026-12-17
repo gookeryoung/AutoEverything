@@ -77,6 +77,16 @@ namespace AutoEverything.AutoMarkPawn
         }
 
         /// <summary>
+        /// 复位运行时状态：换档/读档/新开局时由 <see cref="RuntimeState"/> 调用，清空旧局 Pawn 引用与清理计时。
+        /// </summary>
+        internal static void ResetRuntimeState()
+        {
+            iconCache.Clear();
+            iconCleanupBuffer.Clear();
+            lastIconCleanupTick = -9999;
+        }
+
+        /// <summary>
         /// 获取 Pawn 符合的所有角色定位。
         /// 返回的 List 由内部缓冲区复用，调用方应在当帧消费完毕，不应跨帧持有引用。
         /// 判定结果按 Pawn 缓存 2500 tick，避免每帧重复查询特质/技能。

@@ -18,7 +18,8 @@
    - `AESettings.ResetRuntimeCaches()`：`sortRoleCache.Clear()`。
    - `AutoDrugPolicyManager.ResetInitialization()` 改为可被 `RuntimeState` 调用的统一入口（保留自身检测）。
 4. **测试补充**
-   - 新增 `RuntimeStateResetTests`（调用各 `ResetRuntimeState()` 后断言集合为空、标量回初始值；仅清字段，不触碰 Verse 运行时对象）。
+   - 原计划的 `RuntimeStateResetTests` 未保留：模块静态字段含 Verse/UnityEngine 类型，纯逻辑测试进程不引用游戏运行时，调用 Reset 会触发静态构造并因缺少 `Assembly-CSharp`/`UnityEngine.CoreModule` 失败（P0 实测）。
+   - 替代保障：`RuntimeState.EnsureCurrentSession()` 编译期调用全部 9 个 Reset 入口；Reset 方法只清字段，不触碰 Verse 运行时对象；清空效果由游戏内换档验证覆盖（见 ADR 0001 §7）。
 5. **文档与门禁**
    - README「自动执行（AutoExecutor）」/「评估周期」补换档重置说明；CHANGELOG `[Unreleased]` 修复分组补条目。
    - `make test-check` 全绿后提交。

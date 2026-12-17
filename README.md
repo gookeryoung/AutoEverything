@@ -339,6 +339,7 @@ Passion 量化：None=0, Minor=1, Major=2。
 - **殖民者数量变化检测**：`PawnsFinder.AllMaps_FreeColonists.Count` 增加或减少 → 标记 `work.pending` 待触发（不立即执行）。增加时额外触发评级（仅更新 Nick 前缀，不打断 Job）。工作重配延迟到冷却 2500 tick 结束且 `AnyCombatActive()` 返回 false（无殖民者征召 + 无战斗 Job）时才真正执行。延迟机制避免战斗中死亡连锁触发 `ReallocateAll`，打断医生正在执行的手术/治疗 Job。【自动】面板手动开启（`TriggerWorkNow`）不受冷却限制，立即执行
 - **全人类单位数量变化检测**：`CountAllHumanlikeSpawned()`（含殖民者/奴隶/囚犯/敌对/中立/盟友/野生）增加时，若 `autoMarkPawn` 开启则立即调用 `ExecuteMark(resetTracking=false)` 扫描新增高价值目标，有新发现时弹消息
 - **首次初始化守卫**：`work.lastTick`/`lastTierTick` < 0 时设为当前 tick 不触发，避免存档加载误触发
+- **换档/读档重置**：读档、开新局（`Current.Game` 变为新实例）或 tick 回退时，由 `RuntimeState.EnsureCurrentSession()` 在 `TryTick` 第一行统一复位各模块的运行时静态状态（各阶段计时器与殖民者/人类计数、高价值通知去重、装备档案与冷却、携带/评级/图标/伤痕缓存、温度滞回状态、用药政策引用、排序角色缓存），避免上一局状态带入下一局；主开关关闭时同样执行，不改存档与设置
 - **错误隔离**：工作、评级、标记、携带、装备各自独立 try-catch + `Log.ErrorOnce`，salt 独立（Work=0xA200 / Tier=0xA300 / Mark=0xA500 / Carry=0xA400 / Equip=0xA700）
 - **自动周期路径不弹消息框**（避免刷屏），仅走 `AEDebug.Log`；手动触发路径弹 `Messages.Message` 给玩家反馈
 
@@ -750,6 +751,8 @@ Source/AutoEverything/
 │   ├── TraitDefCache.cs                   # TraitDef 查询缓存
 │   ├── PassionHelper.cs                   # VSE 兼容 passion tier 映射
 │   ├── AutoExecutor.cs                    # 自动执行调度器（评级/工作/标记/携带/装备）
+│   ├── RuntimeState.cs                    # 会话切换入口：换档/读档时统一重置各模块运行时静态状态
+│   ├── RuntimeStateCore.cs                # 会话切换判定纯逻辑（tick 回退兜底，可单测）
 │   ├── AESettings.Equip.cs                # AESettings partial：自动装备配置与白名单持久化
 │   └── CombatTier.cs                      # 全局价值档次枚举
 ├── RoleEvaluation/                        # → namespace AutoEverything.RoleEvaluation
@@ -800,6 +803,7 @@ Source/AutoEverything/
 | 路径 | 周期 | 说明 |
 |------|------|------|
 | Harmony Postfix on `TickManager.DoSingleTick` | 每 tick | 调用 `AutoExecutor.TryTick()`；不向存档注入 GameComponent，旧存档残留组件双路调用由 60 tick 门控保证幂等 |
+| `RuntimeState` 会话切换检测 | 每 tick（轻量引用比较） | `TryTick` 第一行检查 `Current.Game` 引用变化或 tick 回退：换档/读档/新开局时统一重置各模块运行时静态状态（主开关关闭时同样执行） |
 | `AutoExecutor` 殖民者检查 | 60 tick | 殖民者数量增减时标记 `work.pending`；增加时立即触发评级 |
 | `AutoExecutor` 工作重配 | 事件驱动 + 冷却 2500 tick + 战斗过滤 | 殖民者增减时标记待触发，冷却结束且 `AnyCombatActive()`=false（无征召+无战斗 Job）才执行；【自动】面板手动开启时立即执行。避免战斗中死亡连锁打断手术 |
 | `AutoExecutor` 人员评级 | 3000 tick | 周期 + 新增殖民者 + 【自动】面板"立即评级"触发 |

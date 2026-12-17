@@ -28,6 +28,23 @@ namespace AutoEverything.AutoEquip
         private static readonly List<string> DetailLines = new List<string>();
         private static readonly Comparison<Pawn> PawnTierComparison = ComparePawnTier;
 
+        /// <summary>
+        /// 复位运行时状态：换档/读档/新开局时由 <see cref="RuntimeState"/> 调用。
+        /// 档案字典按 thingIDNumber 键，旧局的冷却/换装次数/当前档案不能带入新局。
+        /// </summary>
+        internal static void ResetRuntimeState()
+        {
+            IsDirty = false;
+            detailCollecting = false;
+            DetailLines.Clear();
+            raidActive = false;
+            lastHostileTick = -99999;
+            CombatArmingActive = false;
+            LastProfileSwitchTick.Clear();
+            CombatSwitchCount.Clear();
+            ActiveProfile.Clear();
+        }
+
         /// <summary>本轮是否收集逐条变更说明（手动“立即装备”或调试日志开启时为 true）。</summary>
         private static bool detailCollecting;
 

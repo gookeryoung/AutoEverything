@@ -55,6 +55,7 @@ namespace AutoEverything.Tests
                 failures += GearContextCoreTests.RunAll();
                 failures += ConfigTabLayoutTests.RunAll();
                 failures += ScarMarkTests.RunAll();
+                failures += RuntimeStateCoreTests.RunAll();
 
                 if (failures == 0)
                 {

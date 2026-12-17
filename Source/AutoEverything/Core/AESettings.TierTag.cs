@@ -31,6 +31,15 @@ namespace AutoEverything.Core
         private static readonly Dictionary<Pawn, int> sortRoleCache = new Dictionary<Pawn, int>();
 
         /// <summary>
+        /// 复位运行时缓存：换档/读档/新开局时由 <see cref="RuntimeState"/> 调用。
+        /// 只清运行时的 Pawn 键缓存，不触碰 tierTagOriginals 等 ModSettings 持久数据。
+        /// </summary>
+        internal static void ResetRuntimeCaches()
+        {
+            sortRoleCache.Clear();
+        }
+
+        /// <summary>
         /// 给评级范围内的 Pawn 加上评级前缀，格式 "S#王五"。
         /// 范围由【自动】→ 人员评级页配置：殖民者（含食尸鬼）/ 访问者 / 奴隶与囚犯，默认全开。
         /// 已加过前缀的会先剥离再重加，保证评级最新。

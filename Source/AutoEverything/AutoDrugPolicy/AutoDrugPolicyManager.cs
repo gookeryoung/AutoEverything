@@ -249,9 +249,10 @@ namespace AutoEverything.AutoDrugPolicy
         }
 
         /// <summary>
-        /// 重置初始化标志：存档加载后允许重新创建政策（应对 DrugPolicyDatabase 实例变化）。
+        /// 重置初始化标志：换档/读档后允许重新创建政策（应对 DrugPolicyDatabase 实例变化）。
+        /// 由 <see cref="RuntimeState"/> 会话切换时统一调用，保留 <see cref="EnsurePoliciesCreated"/> 内的自检兜底。
         /// </summary>
-        private static void ResetInitialization()
+        internal static void ResetInitialization()
         {
             policiesInitialized = false;
             policyS = null;

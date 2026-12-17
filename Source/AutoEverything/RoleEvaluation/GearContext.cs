@@ -23,6 +23,15 @@ namespace AutoEverything.RoleEvaluation
             new Dictionary<int, TemperatureContextState>();
 
         /// <summary>
+        /// 复位运行时状态：换档/读档/新开局时由 <see cref="RuntimeState"/> 调用。
+        /// 滞回状态按 thingIDNumber 键，旧局的冷/热切换进度不能带入新局。
+        /// </summary>
+        internal static void ResetRuntimeState()
+        {
+            tempStates.Clear();
+        }
+
+        /// <summary>
         /// 判定 Pawn 当前的装备情境。目前仅自动装备的服装档案选择会读取（Cold/Hot/Work）。
         /// </summary>
         public static GearContext GetContext(Pawn pawn)

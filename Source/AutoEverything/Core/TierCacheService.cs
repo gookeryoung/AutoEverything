@@ -71,6 +71,16 @@ namespace AutoEverything.Core
         }
 
         /// <summary>
+        /// 复位运行时状态：换档/读档/新开局时由 <see cref="RuntimeState"/> 调用，清空旧局 Pawn 引用与清理计时。
+        /// </summary>
+        internal static void ResetRuntimeState()
+        {
+            cache.Clear();
+            cleanupBuffer.Clear();
+            lastCleanupTick = -9999;
+        }
+
+        /// <summary>
         /// 周期清理：移除 Dead/!Spawned 的 Pawn，避免引用泄漏。
         /// 由 GetTier/GetValue 触发，每 60000 tick 执行一次。
         /// </summary>

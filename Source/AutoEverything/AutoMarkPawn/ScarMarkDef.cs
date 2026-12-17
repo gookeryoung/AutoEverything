@@ -67,6 +67,17 @@ namespace AutoEverything.AutoMarkPawn
         }
 
         /// <summary>
+        /// 复位运行时状态：换档/读档/新开局时由 <see cref="RuntimeState"/> 调用，清空旧局 Pawn 引用与清理计时。
+        /// </summary>
+        internal static void ResetRuntimeState()
+        {
+            cache.Clear();
+            cleanupBuffer.Clear();
+            partBuffer.Clear();
+            lastCleanupTick = -9999;
+        }
+
+        /// <summary>
         /// 统计伤痕部位数：永久疤痕 + 缺失部位，按 BodyPartRecord 去重。
         /// 空 Part 的 Hediff（罕见，如全身性伤害）按 Hediff 计数，避免漏计。
         /// </summary>
