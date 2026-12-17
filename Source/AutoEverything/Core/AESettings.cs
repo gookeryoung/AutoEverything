@@ -74,6 +74,46 @@ namespace AutoEverything.Core
         // 设置窗口滚动位置：内容超出窗口高度时使用
         private static Vector2 settingsScrollPos = Vector2.zero;
 
+        // ── 设置变更写盘管线（仅运行时状态，不写入存档）──
+        // 统一入口 NotifyChanged 只置脏标并刷新最后变更时间；
+        // 实际写盘由 FlushSettings 按防抖策略触发（拖滑条期间不逐帧 IO），
+        // 窗口关闭时 force=true 立即落盘。
+        private static bool settingsDirty;
+        private static bool tierCacheDirty;
+        private static float settingsLastChangeRealtime;
+
+        /// <summary>
+        /// 统一变更入口：UI 修改任意设置后调用。
+        /// 内存中的设置值立即生效；写盘被防抖到停止修改 ≥0.25s 后，窗口关闭时强制立即落盘。
+        /// affectsTierRules 为 true 时在落盘时清空一次评级缓存（仅影响评级判定的参数）。
+        /// </summary>
+        public static void NotifyChanged(bool affectsTierRules)
+        {
+            settingsDirty = true;
+            if (affectsTierRules) tierCacheDirty = true;
+            settingsLastChangeRealtime = Time.realtimeSinceStartup;
+        }
+
+        /// <summary>
+        /// 按防抖策略执行落盘：连续变更期间不写，静默 ≥0.25s 写一次；
+        /// force=true（窗口关闭）忽略静默时长立即落盘；未置脏时不写。
+        /// 评级缓存只在评级判定参数变化并实际落盘时清空一次。
+        /// </summary>
+        public static void FlushSettings(bool force)
+        {
+            float now = Time.realtimeSinceStartup;
+            if (!SettingsFlushRules.ShouldFlush(settingsDirty, now, settingsLastChangeRealtime,
+                    SettingsFlushRules.DefaultDebounceSeconds, force))
+                return;
+
+            settingsDirty = false;
+            bool clearTierCache = tierCacheDirty;
+            tierCacheDirty = false;
+
+            AutoEverythingMod.settings?.Write();
+            if (clearTierCache) TierCacheService.Clear();
+        }
+
         public override void ExposeData()
         {
             // Scribe Key 统一加 ae_ 前缀，符合项目规范
@@ -278,21 +318,23 @@ namespace AutoEverything.Core
             Listing_Standard l = new Listing_Standard();
             l.Begin(viewRect);
 
+            bool prevEnabled = enabled;
             l.CheckboxLabeled("AE_Enabled".Translate(), ref enabled);
+            if (enabled != prevEnabled) NotifyChanged(false);
             if (!enabled) { l.End(); Widgets.EndScrollView(); return; }
 
             // 自动系统段
             l.GapLine();
             l.Label("AE_AutoSystems".Translate());
-            l.CheckboxLabeled("AE_AutoWork".Translate(), ref autoWorkEnabled);
-            l.CheckboxLabeled("AE_AutoTierTag".Translate(), ref autoTierTag);
-            l.CheckboxLabeled("AE_AutoMarkPawn".Translate(), ref autoMarkPawn);
-            l.CheckboxLabeled("AE_AutoCarry".Translate(), ref autoCarryEnabled);
-            l.CheckboxLabeled("AE_AutoDrugPolicy".Translate(), ref autoDrugPolicyEnabled);
+            DrawSettingsCheckbox(l, "AE_AutoWork".Translate(), ref autoWorkEnabled);
+            DrawSettingsCheckbox(l, "AE_AutoTierTag".Translate(), ref autoTierTag);
+            DrawSettingsCheckbox(l, "AE_AutoMarkPawn".Translate(), ref autoMarkPawn);
+            DrawSettingsCheckbox(l, "AE_AutoCarry".Translate(), ref autoCarryEnabled);
+            DrawSettingsCheckbox(l, "AE_AutoDrugPolicy".Translate(), ref autoDrugPolicyEnabled);
 
             // 调试
             l.GapLine();
-            l.CheckboxLabeled("AE_DebugLogging".Translate(), ref debugLogging, "AE_DebugLogging_Desc".Translate());
+            DrawSettingsCheckbox(l, "AE_DebugLogging".Translate(), ref debugLogging, "AE_DebugLogging_Desc".Translate());
 
             // 殖民者栏默认排序方式：点击按钮弹 FloatMenu 选择
             l.GapLine();
@@ -303,11 +345,11 @@ namespace AutoEverything.Core
                 var sortOptions = new List<FloatMenuOption>
                 {
                     new FloatMenuOption(GetSortModeLabel(ColonistBarSortMode.None),
-                        () => defaultSortMode = ColonistBarSortMode.None),
+                        () => { defaultSortMode = ColonistBarSortMode.None; NotifyChanged(false); }),
                     new FloatMenuOption(GetSortModeLabel(ColonistBarSortMode.ByTierThenValue),
-                        () => defaultSortMode = ColonistBarSortMode.ByTierThenValue),
+                        () => { defaultSortMode = ColonistBarSortMode.ByTierThenValue; NotifyChanged(false); }),
                     new FloatMenuOption(GetSortModeLabel(ColonistBarSortMode.ByRoleThenTier),
-                        () => defaultSortMode = ColonistBarSortMode.ByRoleThenTier)
+                        () => { defaultSortMode = ColonistBarSortMode.ByRoleThenTier; NotifyChanged(false); })
                 };
                 Find.WindowStack.Add(new FloatMenu(sortOptions));
             }
@@ -318,6 +360,17 @@ namespace AutoEverything.Core
             l.End();
 
             Widgets.EndScrollView();
+        }
+
+        /// <summary>
+        /// Mod 选项页勾选框：值变化时走统一变更管线（本页均为非评级判定开关，不清评级缓存）。
+        /// 落盘由游戏关闭选项窗时的写入与本管线后续 Flush 覆盖。
+        /// </summary>
+        private static void DrawSettingsCheckbox(Listing_Standard l, string label, ref bool value, string tooltip = null)
+        {
+            bool prev = value;
+            l.CheckboxLabeled(label, ref value, tooltip);
+            if (value != prev) NotifyChanged(false);
         }
 
         /// <summary>

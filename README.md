@@ -23,7 +23,7 @@
 
 ## 配置入口：底部【自动】面板
 
-游戏内底部主按钮栏在**"世界"右侧**新增【自动】按钮（`MainButtonDef` = `AE_Auto`，order 75）。点击打开详细配置页，所有判定参数按功能分七个标签页展示，修改后**立即生效并自动写盘**（同时清空评级缓存）。
+游戏内底部主按钮栏在**"世界"右侧**新增【自动】按钮（`MainButtonDef` = `AE_Auto`，order 75）。点击打开详细配置页，所有判定参数按功能分七个标签页展示，修改后**立即生效，停止修改后自动写盘**（约 0.25s 防抖，关闭面板立即落盘；仅评级判定相关参数变化时清空评级缓存）。
 
 | 标签页 | 主要判定配置项 |
 |--------|----------------|
@@ -507,7 +507,7 @@ RimWorld 药品政策系统每 tick 检查背包，实际数量超过"携带"列
   - "强化血清"块：仅高价值开关 + 4 项逐项滑条
   - "恢复默认携带"：药品与血清数量恢复默认（食物总量与周期不受影响）
   - **默认关闭**（与评级/工作/标记的默认勾选不同，避免无需求玩家被自动派发 Job 打扰）
-  - **持久化**：开关/数量变化时立即调用 `ModSettings.Write()` 写盘（存档键 `ae_autoCarryEnabled`、`ae_carryItemEntries` 等），重启游戏后保留
+  - **持久化**：开关/数量变化经统一写盘管线防抖落盘（停止修改 ≥0.25s 后写入 `ModSettings`，关闭面板立即强制落盘；存档键 `ae_autoCarryEnabled`、`ae_carryItemEntries` 等），重启游戏后保留
 
 ## 自动装备（AutoEquip）
 
@@ -723,7 +723,7 @@ AutoDrugPolicy 每次重建 AE-* 政策时，会把【自动】→ 自动携带�
   - **勾选时**：立即创建政策并分配
   - **取消勾选时**：仅停止自动执行，已分配的政策不变
   - **默认关闭**
-  - **持久化**：同 AutoCarry，开关状态变化时立即写盘（存档键 `ae_autoDrugPolicyEnabled`），重启游戏保留
+  - **持久化**：同 AutoCarry，开关状态变化经统一写盘管线防抖落盘（关闭面板立即强制落盘；存档键 `ae_autoDrugPolicyEnabled`），重启游戏保留
 
 ## 架构模型
 
@@ -747,6 +747,7 @@ Source/AutoEverything/
 │   ├── PawnJobGuard.cs                    # 医疗/休养/仪式/聚会/保护活动守卫（避免打断手术/仪式/睡眠等）
 │   ├── PawnCollector.cs                   # 殖民者+食尸鬼统一收集（AllManagedPawns）
 │   ├── TierCacheService.cs                # 评级共享缓存（2500 tick TTL，自动 cleanup）
+│   ├── SettingsFlushRules.cs              # 设置写盘防抖判定纯逻辑（停改 0.25s 后落盘，可单测）
 │   ├── TierTagHelper.cs                   # 评级前缀剥离工具
 │   ├── TraitDefCache.cs                   # TraitDef 查询缓存
 │   ├── PassionHelper.cs                   # VSE 兼容 passion tier 映射

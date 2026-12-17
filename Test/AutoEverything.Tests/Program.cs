@@ -56,6 +56,7 @@ namespace AutoEverything.Tests
                 failures += ConfigTabLayoutTests.RunAll();
                 failures += ScarMarkTests.RunAll();
                 failures += RuntimeStateCoreTests.RunAll();
+                failures += SettingsFlushRulesTests.RunAll();
 
                 if (failures == 0)
                 {

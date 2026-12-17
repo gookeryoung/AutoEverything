@@ -1,6 +1,7 @@
 # 任务：设置变更写盘与缓存失效管线（S1）
 
 > 需求确认后按顺序执行；每步完成即跑 `make check`。
+> 状态：已完成（2026-12-17，`make test-check` 全绿：`[SettingsFlushRules] 12/12 passed`）。
 
 1. **纯逻辑 + 单测**
    - 新增 `Source/AutoEverything/Core/SettingsFlushRules.cs`：`ShouldFlush(bool dirty, float nowSeconds, float lastChangeSeconds, float debounceSeconds, bool force)`。

@@ -27,8 +27,9 @@ namespace AutoEverything.UI
     /// - 通用调试：主开关、殖民者栏默认排序、调试日志
     ///
     /// 持久化：所有字段均为 AESettings 静态字段（ModSettings），
-    /// 修改后立即 Write() 写盘，避免重启丢失（与 ITab 勾选框行为一致）。
-    /// 判定参数变化后清空评级缓存，使新规则立即生效。
+    /// 修改后内存值立即生效；写盘与评级缓存失效统一走 AESettings.NotifyChanged / FlushSettings 管线：
+    /// 连续修改（拖动滑块）期间不写盘，停止修改 ≥0.25s 后写一次，关闭窗口时强制立即落盘；
+    /// 仅评级判定相关参数变化时清空评级缓存，新规则在下次评级计算时生效。
     /// </summary>
     public class MainTabWindow_AutoEverything : MainTabWindow
     {
@@ -40,9 +41,6 @@ namespace AutoEverything.UI
         private static Vector2 scrollPos = Vector2.zero;
         private static float cachedContentHeight = 620f;
         private static ConfigTab cachedHeightTab = ConfigTab.None;
-
-        // 延迟写盘标记：FloatMenu 回调在下一帧才执行，由回调置位、DoWindowContents 统一处理
-        private static bool settingsDirty;
 
         private enum ConfigTab
         {
@@ -178,14 +176,18 @@ namespace AutoEverything.UI
             cachedContentHeight = ConfigTabLayout.ComputeContentHeight(l.CurHeight, contentRect.height);
             Widgets.EndScrollView();
 
-            // 统一写盘：任一配置变化即写入一次，避免重复 IO
-            if (settingsDirty)
-            {
-                settingsDirty = false;
-                AutoEverythingMod.settings?.Write();
-                // 判定参数变化会使既有评级失效，立即清空缓存让新规则生效
-                TierCacheService.Clear();
-            }
+            // 防抖写盘：连续拖动滑块期间不写盘，停止修改 ≥0.25s 后写一次；
+            // 评级缓存按脏标在落盘时清空（仅评级判定参数变化才清）
+            AESettings.FlushSettings(false);
+        }
+
+        /// <summary>
+        /// 窗口关闭时强制落盘：防抖窗口内尚未写入的变更立即写一次，避免关窗丢配置。
+        /// </summary>
+        public override void PostClose()
+        {
+            AESettings.FlushSettings(true);
+            base.PostClose();
         }
 
         // ===================== 标签栏 =====================
@@ -457,15 +459,22 @@ namespace AutoEverything.UI
 
             // 伤痕标识：头像右下角竖条，1 条 = 1 处永久疤痕/缺失部位，超过 3 处只画 3 条
             l.Gap(2f);
+            bool prevScarBars = AESettings.showScarBars;
             DrawCheckbox(l, "AE_RoleIcon_ScarBars", ref AESettings.showScarBars, "AE_TT_ScarBars");
+            if (AESettings.showScarBars != prevScarBars)
+            {
+                // 伤痕条数缓存与显示开关解耦，但开关切换时清一次避免旧缓存残留
+                ScarMarkDef.ClearCache();
+            }
 
             DrawRuleText(l, "AE_CFG_RoleIconRules_Hint".Translate());
             EndSection(l);
 
-            // 条件变化会改变判定掩码，缓存必须立即清空，否则最迟 2500 tick 后才生效
+            // 条件变化会改变判定掩码，缓存必须立即清空，否则最迟 2500 tick 后才生效；
+            // 不属于评级判定参数，不清评级缓存
             if (changed)
             {
-                settingsDirty = true;
+                AESettings.NotifyChanged(false);
                 RoleIconDef.ClearIconCache();
             }
         }
@@ -581,10 +590,10 @@ namespace AutoEverything.UI
 
             BeginSection(l, "AE_CFG_Section_TierRules".Translate());
 
-            DrawIntSlider(l, "AE_CFG_TierAMajorMin", ref AESettings.tierAMajorMin, 1, 5, "AE_TT_TierAMajorMin");
-            DrawIntSlider(l, "AE_CFG_TierAPassionTotal", ref AESettings.tierAPassionTotal, 1, 9, "AE_TT_TierAPassionTotal");
-            DrawIntSlider(l, "AE_CFG_TierBMajorMin", ref AESettings.tierBMajorMin, 1, 5, "AE_TT_TierBMajorMin");
-            DrawIntSlider(l, "AE_CFG_TierBPassionTotal", ref AESettings.tierBPassionTotal, 1, 9, "AE_TT_TierBPassionTotal");
+            DrawIntSlider(l, "AE_CFG_TierAMajorMin", ref AESettings.tierAMajorMin, 1, 5, "AE_TT_TierAMajorMin", true);
+            DrawIntSlider(l, "AE_CFG_TierAPassionTotal", ref AESettings.tierAPassionTotal, 1, 9, "AE_TT_TierAPassionTotal", true);
+            DrawIntSlider(l, "AE_CFG_TierBMajorMin", ref AESettings.tierBMajorMin, 1, 5, "AE_TT_TierBMajorMin", true);
+            DrawIntSlider(l, "AE_CFG_TierBPassionTotal", ref AESettings.tierBPassionTotal, 1, 9, "AE_TT_TierBPassionTotal", true);
 
             // 三个布尔规则并排成三列表格，选项纵向对齐、节省垂直空间
             bool[] toggles = { AESettings.tierSpecialTalentToS, AESettings.tierBeautySocialToS,
@@ -592,7 +601,7 @@ namespace AutoEverything.UI
             DrawCheckboxRow(l,
                 new[] { "AE_CFG_SpecialTalentToS", "AE_CFG_BeautySocialToS", "AE_CFG_SpouseExemption" },
                 toggles,
-                new[] { "AE_TT_SpecialTalentToS", "AE_TT_BeautySocialToS", "AE_TT_SpouseExemption" });
+                new[] { "AE_TT_SpecialTalentToS", "AE_TT_BeautySocialToS", "AE_TT_SpouseExemption" }, true);
             AESettings.tierSpecialTalentToS = toggles[0];
             AESettings.tierBeautySocialToS = toggles[1];
             AESettings.spouseExemptionEnabled = toggles[2];
@@ -604,9 +613,9 @@ namespace AutoEverything.UI
                     "AE_TT_SpouseExemptionTier", tier =>
                     {
                         AESettings.spouseExemptionTier = tier;
-                        // FloatMenu 回调在下一帧执行，直接写盘避免玩家立即关闭面板时丢失
-                        AutoEverythingMod.settings?.Write();
-                        TierCacheService.Clear();
+                        // FloatMenu 回调延迟执行：只置脏标，由统一写盘管线落盘并在落盘时清评级缓存；
+                        // 玩家立即关窗时 PostClose 强制落盘
+                        AESettings.NotifyChanged(true);
                     });
             }
             EndSection(l);
@@ -682,18 +691,18 @@ namespace AutoEverything.UI
             if (Widgets.ButtonText(allRect, "AE_CFG_TierRule_All".Translate()))
             {
                 SetAllTierRules(true);
-                settingsDirty = true;
+                AESettings.NotifyChanged(true);
             }
             if (Widgets.ButtonText(noneRect, "AE_CFG_TierRule_None".Translate()))
             {
                 SetAllTierRules(false);
-                settingsDirty = true;
+                AESettings.NotifyChanged(true);
             }
             if (Widgets.ButtonText(resetRect, "AE_CFG_TierRule_Reset".Translate()))
             {
                 SetAllTierRules(true);
                 AESettings.tierSSSWorkMajors = 3;
-                settingsDirty = true;
+                AESettings.NotifyChanged(true);
             }
         }
 
@@ -755,7 +764,7 @@ namespace AutoEverything.UI
                     Mathf.Max(60f, workCell.width - 26f), TierRuleSliderHeight - 2f);
                 int prev = workMajors;
                 workMajors = Mathf.RoundToInt(Widgets.HorizontalSlider(sliderRect, workMajors, 1, 6));
-                if (workMajors != prev) settingsDirty = true;
+                if (workMajors != prev) AESettings.NotifyChanged(true);
                 TooltipHandler.TipRegion(sliderRect, "AE_TT_TierRuleWorkMajors".Translate());
             }
         }
@@ -858,7 +867,7 @@ namespace AutoEverything.UI
             Text.Font = GameFont.Small;
 
             if (Widgets.ButtonInvisible(labelRect)) enabled = !enabled;
-            if (enabled != prev) settingsDirty = true;
+            if (enabled != prev) AESettings.NotifyChanged(true);
             TooltipHandler.TipRegion(cell, "AE_TT_TierRuleCell".Translate());
         }
 
@@ -929,9 +938,8 @@ namespace AutoEverything.UI
                 "AE_TT_MarkTier", tier =>
                 {
                     AESettings.markHighValueTier = tier;
-                    // 同上：回调延迟执行，立即写盘并清缓存
-                    AutoEverythingMod.settings?.Write();
-                    TierCacheService.Clear();
+                    // 高价值档位同时影响 S 档判定展示（血清携带等），归入评级规则缓存失效
+                    AESettings.NotifyChanged(true);
                 });
             EndSection(l);
 
@@ -966,7 +974,7 @@ namespace AutoEverything.UI
             if (Widgets.ButtonText(resetRect, "AE_CFG_ResetCarryItems".Translate()))
             {
                 AESettings.ResetCarryItemsToDefault();
-                settingsDirty = true;
+                AESettings.NotifyChanged(false);
             }
             TooltipHandler.TipRegion(resetRect, "AE_TT_ResetCarryItems".Translate());
 
@@ -1042,7 +1050,7 @@ namespace AutoEverything.UI
             if (Widgets.ButtonText(resetRect, "AE_CFG_ResetEquipRules".Translate()))
             {
                 AESettings.ResetEquipRulesToDefault();
-                settingsDirty = true;
+                AESettings.NotifyChanged(false);
             }
             TooltipHandler.TipRegion(resetRect, "AE_TT_ResetEquipRules".Translate());
 
@@ -1055,7 +1063,7 @@ namespace AutoEverything.UI
                 if (changed)
                 {
                     AESettings.SetEquipRoleRule(role, rule);
-                    settingsDirty = true;
+                    AESettings.NotifyChanged(false);
                 }
             }
             DrawRuleText(l, "AE_CFG_EquipRoleHint".Translate());
@@ -1101,7 +1109,7 @@ namespace AutoEverything.UI
                         () =>
                         {
                             AESettings.equipArmorPreset = local;
-                            settingsDirty = true;
+                            AESettings.NotifyChanged(false);
                         }));
                 }
                 Find.WindowStack.Add(new FloatMenu(options));
@@ -1199,7 +1207,7 @@ namespace AutoEverything.UI
                         () =>
                         {
                             AESettings.equipMinQuality = local;
-                            settingsDirty = true;
+                            AESettings.NotifyChanged(false);
                         }));
                 }
                 Find.WindowStack.Add(new FloatMenu(options));
@@ -1261,7 +1269,7 @@ namespace AutoEverything.UI
             if (newCount != count)
             {
                 AESettings.SetCarryItemCount(item.DefName, newCount);
-                settingsDirty = true;
+                AESettings.NotifyChanged(false);
             }
         }
 
@@ -1290,7 +1298,7 @@ namespace AutoEverything.UI
                     options.Add(new FloatMenuOption(("AE_SortMode_" + local).Translate(), () =>
                     {
                         AESettings.defaultSortMode = local;
-                        AutoEverythingMod.settings?.Write();
+                        AESettings.NotifyChanged(false);
                     }));
                 }
                 Find.WindowStack.Add(new FloatMenu(options));
@@ -1360,7 +1368,7 @@ namespace AutoEverything.UI
 
         /// <summary>
         /// 勾选框：统一关闭换行（中文超宽不撑乱布局）+ 挂 Tooltip，
-        /// 值变化时标记写盘。
+        /// 值变化时走统一变更管线（本面板内所有单独勾选框均非评级判定参数，不清评级缓存）。
         /// </summary>
         private static void DrawCheckbox(Listing_Standard l, string labelKey, ref bool value, string tooltipKey)
         {
@@ -1371,7 +1379,7 @@ namespace AutoEverything.UI
             Widgets.CheckboxLabeled(rect, labelKey.Translate(), ref value);
             if (tooltipKey != null) TooltipHandler.TipRegion(rect, tooltipKey.Translate());
             Text.WordWrap = prevWrap;
-            if (value != prev) settingsDirty = true;
+            if (value != prev) AESettings.NotifyChanged(false);
         }
 
         /// <summary>
@@ -1395,12 +1403,12 @@ namespace AutoEverything.UI
         /// 整数滑块：单行"标签: 数值" + 右侧滑条。
         /// </summary>
         private static void DrawIntSlider(Listing_Standard l, string labelKey, ref int value,
-            int min, int max, string tooltipKey)
+            int min, int max, string tooltipKey, bool affectsTierRules = false)
         {
             Rect sliderRect = DrawSliderRow(l, labelKey.Translate() + ": " + value, tooltipKey);
             int prev = value;
             value = Mathf.RoundToInt(Widgets.HorizontalSlider(sliderRect, value, min, max));
-            if (value != prev) settingsDirty = true;
+            if (value != prev) AESettings.NotifyChanged(affectsTierRules);
         }
 
         /// <summary>
@@ -1415,7 +1423,7 @@ namespace AutoEverything.UI
             if (newSec != sec)
             {
                 ticks = newSec * 60;
-                settingsDirty = true;
+                AESettings.NotifyChanged(false);
             }
         }
 
@@ -1428,12 +1436,12 @@ namespace AutoEverything.UI
             Rect sliderRect = DrawSliderRow(l, labelKey.Translate() + ": " + value.ToString(format), tooltipKey);
             float prev = value;
             value = Widgets.HorizontalSlider(sliderRect, value, min, max);
-            if (!Mathf.Approximately(value, prev)) settingsDirty = true;
+            if (!Mathf.Approximately(value, prev)) AESettings.NotifyChanged(false);
         }
 
         /// <summary>
         /// 档位选择按钮：点击弹出 FloatMenu 从 SSS 到 X 倒序选择。
-        /// 选择回调在下一帧执行，故通过 settingsDirty 统一写盘。
+        /// 选择回调在下一帧执行，由 onPick 调 AESettings.NotifyChanged 置脏，统一写盘管线负责落盘。
         /// </summary>
         private static void DrawTierSelector(Listing_Standard l, string labelKey, CombatTier current,
             string tooltipKey, Action<CombatTier> onPick)
@@ -1513,7 +1521,7 @@ namespace AutoEverything.UI
         /// 单行多列勾选框：等宽分列形成表格，用于布尔规则并排展示。
         /// </summary>
         private static void DrawCheckboxRow(Listing_Standard l, string[] labelKeys, bool[] values,
-            string[] tooltipKeys)
+            string[] tooltipKeys, bool affectsTierRules = false)
         {
             Rect row = l.GetRect(RoleRowHeight);
             int count = labelKeys.Length;
@@ -1524,7 +1532,7 @@ namespace AutoEverything.UI
             {
                 Rect cell = new Rect(row.x + i * (width + gap), row.y, width, row.height);
                 DrawCheckboxCell(cell, labelKeys[i], ref values[i],
-                    tooltipKeys != null && i < tooltipKeys.Length ? tooltipKeys[i] : null);
+                    tooltipKeys != null && i < tooltipKeys.Length ? tooltipKeys[i] : null, affectsTierRules);
             }
         }
 
@@ -1534,7 +1542,8 @@ namespace AutoEverything.UI
         /// 玩家点在文字上会"勾选不到"；这里手动绘制，并让"复选框 + 文字"可点击，
         /// 空白区域保持不可点，避免误触发本格左侧的复选框。
         /// </summary>
-        private static void DrawCheckboxCell(Rect cell, string labelKey, ref bool value, string tooltipKey)
+        private static void DrawCheckboxCell(Rect cell, string labelKey, ref bool value, string tooltipKey,
+            bool affectsTierRules = false)
         {
             bool prev = value;
             Widgets.DrawHighlightIfMouseover(cell);
@@ -1564,7 +1573,7 @@ namespace AutoEverything.UI
             {
                 TooltipHandler.TipRegion(cell, tooltipKey.Translate());
             }
-            if (value != prev) settingsDirty = true;
+            if (value != prev) AESettings.NotifyChanged(affectsTierRules);
         }
 
         /// <summary>

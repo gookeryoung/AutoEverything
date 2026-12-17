@@ -118,7 +118,8 @@ namespace AutoEverything.Core
             // 顺序数组操作抽到纯逻辑层，便于单元测试
             if (!RoleDetector.MoveRoleGroupInOrder(roleGroupOrder, (int)from, (int)to)) return;
 
-            AutoEverythingMod.settings?.Write();
+            NotifyChanged(false);
+            FlushSettings(true);
             OnGroupByRoleChanged();
         }
 
@@ -131,7 +132,8 @@ namespace AutoEverything.Core
             if (roleGroupOrder == null) roleGroupOrder = RoleDetector.DefaultRoleGroupOrder();
             if (!RoleDetector.SwapRoleGroupInOrder(roleGroupOrder, indexA, indexB)) return;
 
-            AutoEverythingMod.settings?.Write();
+            NotifyChanged(false);
+            FlushSettings(true);
             OnGroupByRoleChanged();
         }
 
@@ -199,7 +201,7 @@ namespace AutoEverything.Core
 
         /// <summary>
         /// 设置某物品的配置携带数量（0 表示不携带），同步更新存档载体与运行时映射。
-        /// 调用方负责触发 ModSettings.Write()。
+        /// 调用方负责调用 AESettings.NotifyChanged(false) 置脏，由统一写盘管线落盘。
         /// </summary>
         public static void SetCarryItemCount(string defName, int count)
         {
